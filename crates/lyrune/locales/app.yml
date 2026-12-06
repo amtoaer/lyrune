@@ -953,6 +953,59 @@ tray:
     en: "Quit"
     zh-CN: "退出"
     zh-TW: "結束"
+shortcut:
+  navigate_back:
+    en: "Go back"
+    zh-CN: "历史后退"
+    zh-TW: "歷史後退"
+  navigate_forward:
+    en: "Go forward"
+    zh-CN: "历史前进"
+    zh-TW: "歷史前進"
+  toggle_playback:
+    en: "Play/Pause"
+    zh-CN: "播放／暂停"
+    zh-TW: "播放／暫停"
+  seek_backward:
+    en: "Back 5 seconds"
+    zh-CN: "快退 5 秒"
+    zh-TW: "倒轉 5 秒"
+  seek_forward:
+    en: "Forward 5 seconds"
+    zh-CN: "快进 5 秒"
+    zh-TW: "快轉 5 秒"
+  group_playback:
+    en: "Playback"
+    zh-CN: "播放控制"
+    zh-TW: "播放控制"
+  group_navigation:
+    en: "Navigation"
+    zh-CN: "页面导航"
+    zh-TW: "頁面導覽"
+  in_use:
+    en: "Already used by “%{action}”"
+    zh-CN: "此按键已用于「%{action}」"
+    zh-TW: "此按鍵已用於「%{action}」"
+  unsupported:
+    en: "This key is not supported"
+    zh-CN: "不支持这个按键"
+    zh-TW: "不支援這個按鍵"
+  recording:
+    en: "Press a key…"
+    zh-CN: "按下按键…"
+    zh-TW: "按下按鍵…"
+  unbound:
+    en: "Not set"
+    zh-CN: "未绑定"
+    zh-TW: "未綁定"
+  cancel_hint:
+    en: "Click again to cancel recording"
+    zh-CN: "再次点击可取消录制"
+    zh-TW: "再次點擊可取消錄製"
+  accessibility_label:
+    en: "%{action}: %{key}"
+    zh-CN: "%{action}：%{key}"
+    zh-TW: "%{action}：%{key}"
 option:
   repeat_off:
     en: "Repeat"
@@ -1003,6 +1056,14 @@ option:
     zh-CN: "左上角 Logo"
     zh-TW: "左上角 Logo"
 settings:
+  shortcuts:
+    en: "Keyboard shortcuts"
+    zh-CN: "快捷键"
+    zh-TW: "快捷鍵"
+  shortcuts_detail:
+    en: "Click a key to record a shortcut; click again to cancel"
+    zh-CN: "点击按键即可录制，再次点击取消"
+    zh-TW: "點擊按鍵即可錄製，再次點擊取消"
   title:
     en: "Settings"
     zh-CN: "设置"

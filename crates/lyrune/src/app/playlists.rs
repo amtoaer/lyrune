@@ -26,7 +26,7 @@ use super::navigation::{
 use super::{LIBRARY_CACHE_TTL, PAGE_SIZE, page_horizontal_padding, unix_timestamp_secs};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
-use crate::library::playlist_cover;
+use crate::library::{playlist_cover, playlist_title};
 use crate::player::AudioPlayer;
 use crate::runtime::RUNTIME;
 use crate::settings::PersistedLibraryView;
@@ -854,7 +854,8 @@ impl BrowserView {
         });
         let owner_identity = owner.zip(owner_avatar_url);
         let has_tracks = !self.track_table.read(cx).delegate().tracks().is_empty();
-        let long_title = playlist_title_is_long(&playlist.title);
+        let title = playlist_title(&playlist).into_owned();
+        let long_title = playlist_title_is_long(&title);
         let title_size = if long_title {
             if narrow {
                 px(22.)
@@ -948,7 +949,7 @@ impl BrowserView {
                                     .text_size(title_size)
                                     .line_height(title_line_height)
                                     .font_semibold()
-                                    .child(playlist.title),
+                                    .child(title),
                             )
                             .child(
                                 h_flex()

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::http::cached_image_source;
@@ -503,7 +504,7 @@ impl ListDelegate for PlaylistListDelegate {
                                         .w_full()
                                         .truncate()
                                         .font_medium()
-                                        .child(playlist.title),
+                                        .child(playlist_title(&playlist).into_owned()),
                                 )
                                 .child(
                                     div()
@@ -1127,6 +1128,14 @@ fn playlist_subtitle(playlist: &UserPlaylist) -> String {
         .into_owned()
     } else {
         format!("{kind} · {}", playlist.owner)
+    }
+}
+
+/// The liked-songs title is fixed client text, so it follows the current language instead of the loaded data.
+pub fn playlist_title(playlist: &UserPlaylist) -> Cow<'_, str> {
+    match playlist.id {
+        UserPlaylistId::Liked => t!("library.liked"),
+        _ => Cow::Borrowed(&playlist.title),
     }
 }
 

@@ -27,7 +27,7 @@ pub async fn run_wechat_login(events: mpsc::UnboundedSender<LoginEvent>, client_
 async fn login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: String) -> Result<()> {
     ensure!(
         !client_guid.trim().is_empty(),
-        "设备标识未保存，请检查应用设置后重新启动"
+        t!("login.device_id_missing")
     );
     let client = LoginClient::new(client_guid.clone());
     let page = client
@@ -56,13 +56,13 @@ async fn login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: String) 
         .split_once("uuid=")
         .and_then(|(_, tail)| tail.split_once('"'))
         .map(|(uuid, _)| uuid)
-        .context("微信登录页面缺少二维码标识")?;
+        .context(t!("wechat.missing_qr_id"))?;
     ensure!(
         !uuid.is_empty()
             && uuid
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"_-=".contains(&c)),
-        "微信二维码标识格式无效"
+        t!("wechat.invalid_qr_id")
     );
     let image = client
         .client
@@ -103,9 +103,9 @@ async fn login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: String) 
                 let _ = events.send(LoginEvent::Expired);
                 return Ok(());
             }
-            403 => bail!("已取消微信登录"),
+            403 => bail!(t!("wechat.canceled")),
             405 => {
-                ensure!(!code.is_empty(), "微信确认登录后未返回授权码");
+                ensure!(!code.is_empty(), t!("wechat.missing_code"));
                 // 跳转 URL 中 login_type=2，音乐 RPC 中微信却使用 tmeLoginType=1。
                 let response = client
                     .post::<LoginInfoResponse>(
@@ -124,7 +124,7 @@ async fn login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: String) 
                 let _ = events.send(LoginEvent::Succeeded(credential));
                 return Ok(());
             }
-            _ => bail!("微信扫码返回未知状态：{status}"),
+            _ => bail!(t!("wechat.unknown_status", status = status)),
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -134,13 +134,13 @@ fn parse_status(body: &str) -> Result<(u16, &str)> {
     let (status, tail) = body
         .split_once("window.wx_errcode=")
         .and_then(|(_, tail)| tail.split_once(';'))
-        .context("微信扫码响应缺少状态码")?;
+        .context(t!("wechat.missing_status"))?;
     let code = tail
         .split_once("window.wx_code='")
         .and_then(|(_, tail)| tail.split_once('\''))
         .map(|(code, _)| code)
-        .context("微信扫码响应缺少授权码字段")?;
-    Ok((status.parse().context("微信扫码状态码无效")?, code))
+        .context(t!("wechat.missing_code_field"))?;
+    Ok((status.parse().context(t!("wechat.invalid_status"))?, code))
 }
 
 #[cfg(test)]

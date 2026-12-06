@@ -23,7 +23,7 @@ use super::{
     home::HomePageState,
     navigation::{self, MainContent, NavigationHistory, PageResourceCache},
     navigation_view::{
-        NavigationAction, NavigationInput, NavigationView, SelectPlaylist, SidebarView,
+        GoHome, NavigationAction, NavigationInput, NavigationView, SelectPlaylist, SidebarView,
     },
     playback::{Playback, PlaybackEvent},
     playlists::{PlaylistPageKey, PlaylistPageState},
@@ -33,7 +33,7 @@ use super::{
 };
 use crate::{
     library::{PlaylistListDelegate, SearchCardGridDelegate, TrackTableDelegate, TrackTableEvent},
-    settings::LibraryCache,
+    settings::{HomeEntry, LibraryCache},
     singleflight::SingleFlight,
 };
 
@@ -101,7 +101,7 @@ impl BrowserView {
             cx.new(|cx| ListState::new(PlaylistListDelegate::new(), window, cx).searchable(false));
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("想播放什么？")
+                .placeholder(t!("search.placeholder"))
                 .context_menu(false)
         });
         // Delegate 只发出交互/补页信号；这里把信号接回应用实体，避免控件直接管理网络状态。
@@ -317,6 +317,11 @@ impl BrowserView {
                 },
             ),
             cx.subscribe_in(
+                &self.sidebar_view,
+                window,
+                |this, _, _: &GoHome, window, cx| this.show_home(window, cx),
+            ),
+            cx.subscribe_in(
                 &self.navigation_view,
                 window,
                 |this, _, event: &NavigationAction, window, cx| match event {
@@ -335,6 +340,22 @@ impl BrowserView {
 
     pub(super) fn notify_error(&self, message: impl Into<String>, cx: &mut Context<Self>) {
         cx.emit(BrowserEvent::Error(message.into()));
+    }
+
+    pub(super) fn refresh_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_input.update(cx, |input, cx| {
+            input.set_placeholder(t!("search.placeholder"), window, cx)
+        });
+        for table in [
+            &self.track_table,
+            &self.search_track_table,
+            &self.artist_song_table,
+        ] {
+            table.update(cx, |table, cx| {
+                table.delegate_mut().refresh_columns();
+                table.refresh(cx);
+            });
+        }
     }
 
     fn listen_for_load_more(
@@ -365,6 +386,7 @@ pub(super) fn browsing_area(
     let sidebar = view.sidebar_view.clone();
     let input = NavigationInput {
         home_selected: view.main_content == MainContent::Home,
+        show_home_button: preferences.read(cx).settings.home_entry == HomeEntry::Button,
         can_navigate_back: !view.navigation_history.back.is_empty(),
         can_navigate_forward: !view.navigation_history.forward.is_empty(),
         account_menu_open: view.account_menu_open,
@@ -739,6 +761,40 @@ mod tests {
             }));
         });
         assert_eq!(previous.upgrade(), Some(input));
+    }
+
+    #[gpui::test]
+    fn test_logo_home_entry(cx: &mut TestAppContext) {
+        use crate::settings::HomeEntry;
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        for (entry, expected) in [
+            (HomeEntry::Button, MainContent::Settings),
+            (HomeEntry::Logo, MainContent::Home),
+        ] {
+            browser.update(cx, |browser, cx| {
+                browser.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.home_entry = entry;
+                    cx.notify();
+                })
+            });
+            cx.update(|window, cx| {
+                browser.update(cx, |browser, cx| browser.show_settings(window, cx));
+                window.draw(cx).clear(cx);
+            });
+            let logo = cx
+                .debug_bounds("sidebar-logo")
+                .expect("sidebar logo is rendered");
+            cx.simulate_click(logo.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert!(browser.read_with(cx, |browser, _| browser.main_content == expected));
+        }
     }
 
     #[gpui::test]

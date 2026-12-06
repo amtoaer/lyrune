@@ -199,7 +199,7 @@ impl PlayerControlsView {
                     .flex_shrink_0()
                     .text_size(px(11.))
                     .rounded(px(7.))
-                    .tooltip("切换音质")
+                    .tooltip(t!("player.switch_quality"))
                     .when(self.input.loading, |button| {
                         button
                             .bg(theme.input_background())
@@ -236,7 +236,7 @@ impl PlayerControlsView {
                                     .text_xs()
                                     .font_medium()
                                     .text_color(theme.muted_foreground)
-                                    .child("当前歌曲可用音质"),
+                                    .child(t!("player.available_qualities")),
                             )
                             .children(options),
                     )
@@ -269,26 +269,26 @@ impl PlayerControlsView {
                     .rounded(px(999.))
                     .size(px(36.))
                     .p_0()
-                    .tooltip("播放队列")
+                    .tooltip(t!("player.queue"))
                     .child(media_icon(MediaIcon::Queue, icon_foreground, px(19.))),
             )
             .content(move |_, _, cx| {
                 let muted = cx.theme().muted_foreground;
                 let header = h_flex()
                     .justify_between()
-                    .child(div().font_semibold().child("播放队列"))
+                    .child(div().font_semibold().child(t!("player.queue")))
                     .child(
                         div()
                             .text_sm()
                             .text_color(muted)
-                            .child(format!("{} 首", tracks.len())),
+                            .child(t!("player.queue_count", count = tracks.len())),
                     );
                 let body = if tracks.is_empty() {
                     div()
                         .p_4()
                         .text_sm()
                         .text_color(muted)
-                        .child("播放队列为空")
+                        .child(t!("player.queue_empty"))
                         .into_any_element()
                 } else {
                     let count = tracks.len();
@@ -474,7 +474,7 @@ impl Render for PlayerControlsView {
         let title_text = track
             .as_ref()
             .map(|track| track.title.clone())
-            .unwrap_or_else(|| "尚未播放".to_owned());
+            .unwrap_or_else(|| t!("player.not_playing").into_owned());
         let album_link = track.as_ref().and_then(|track| {
             (!track.album_mid.trim().is_empty() && !track.album.trim().is_empty()).then(|| {
                 SearchAlbum {
@@ -560,7 +560,7 @@ impl Render for PlayerControlsView {
                 .truncate()
                 .text_sm()
                 .text_color(theme.secondary_foreground)
-                .child("从播放列表中双击一首歌曲")
+                .child(t!("player.hint"))
                 .into_any_element(),
         };
 
@@ -603,7 +603,11 @@ impl Render for PlayerControlsView {
                                         .rounded(px(999.))
                                         .size(px(30.))
                                         .p_0()
-                                        .tooltip(if liked { "取消喜欢" } else { "喜欢" })
+                                        .tooltip(if liked {
+                                            t!("player.unlike")
+                                        } else {
+                                            t!("player.like")
+                                        })
                                         .child(media_icon_hsla(
                                             if liked {
                                                 MediaIcon::HeartFilled
@@ -642,7 +646,7 @@ impl Render for PlayerControlsView {
                                     .rounded(px(999.))
                                     .size(px(44.))
                                     .p_0()
-                                    .tooltip("随机播放")
+                                    .tooltip(t!("player.shuffle"))
                                     .toggled(self.input.shuffle)
                                     .disabled(self.input.queue_empty)
                                     .child(div().w(px(28.)).flex().justify_center().child(
@@ -666,7 +670,7 @@ impl Render for PlayerControlsView {
                                     .rounded(px(999.))
                                     .size(px(44.))
                                     .p_0()
-                                    .tooltip("上一首")
+                                    .tooltip(t!("player.previous"))
                                     .disabled(self.track.is_none())
                                     .child(div().w(px(28.)).flex().justify_center().child(
                                         media_icon(MediaIcon::SkipBack, icon_foreground, px(20.)),
@@ -681,7 +685,11 @@ impl Render for PlayerControlsView {
                                     .rounded(px(999.))
                                     .size(px(48.))
                                     .p_0()
-                                    .tooltip(if show_pause { "暂停" } else { "播放" })
+                                    .tooltip(if show_pause {
+                                        t!("player.pause")
+                                    } else {
+                                        t!("player.play")
+                                    })
                                     .when(loading, |button| button.bg(theme.button_primary))
                                     .disabled(
                                         loading
@@ -707,7 +715,7 @@ impl Render for PlayerControlsView {
                                     .rounded(px(999.))
                                     .size(px(44.))
                                     .p_0()
-                                    .tooltip("下一首")
+                                    .tooltip(t!("player.next"))
                                     .disabled(self.track.is_none())
                                     .child(div().w(px(28.)).flex().justify_center().child(
                                         media_icon(
@@ -765,9 +773,9 @@ impl Render for PlayerControlsView {
                                 .size(px(44.))
                                 .p_0()
                                 .tooltip(if self.input.volume > 0. {
-                                    "静音"
+                                    t!("player.mute")
                                 } else {
-                                    "取消静音"
+                                    t!("player.unmute")
                                 })
                                 .child(div().w(px(28.)).flex().justify_center().child(media_icon(
                                     if self.input.volume > 0. {

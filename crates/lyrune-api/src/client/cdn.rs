@@ -145,7 +145,7 @@ impl ProtocolClient {
                 &previous.client_guid,
             )
             .await
-            .context("无法获取 QQ 音乐 CDN 调度信息")?;
+            .context(t!("cdn.dispatch_failed"))?;
         let now = unix_timestamp();
         let mut dispatch = parse_cdn_dispatch(&data, previous.client_guid.clone(), now)?;
 
@@ -250,7 +250,7 @@ fn parse_cdn_dispatch(data: &Value, client_guid: String, fetched_at: u64) -> Res
         domains.retain(|domain| !is_ws_stream_domain(domain));
     }
     if domains.is_empty() {
-        bail!("QQ 音乐 CDN 调度没有返回可用节点");
+        bail!(t!("cdn.no_nodes"));
     }
 
     let refresh_time = cdn_policy_seconds(

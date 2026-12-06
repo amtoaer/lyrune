@@ -30,7 +30,7 @@ impl QqSession {
     pub(super) fn new(client_guid: String) -> Result<Self> {
         ensure!(
             !client_guid.trim().is_empty(),
-            "设备标识未保存，请检查应用设置后重新启动"
+            t!("login.device_id_missing")
         );
         let _ = rustls::crypto::ring::default_provider().install_default();
         let cookies = Arc::new(Jar::default());
@@ -81,7 +81,7 @@ impl QqSession {
             ProtocolClient::new()?.ensure_encrypted_uin(credential),
         )
         .await
-        .context("读取 QQ 音乐用户资料超时，请稍后重试")?
+        .context(t!("qq.profile_timeout"))?
     }
 
     async fn authorize_music(&self) -> Result<LoginToken> {
@@ -123,33 +123,33 @@ impl QqSession {
             response
                 .headers()
                 .get(LOCATION)
-                .context("QQ 音乐授权未完成，请重新检测账号后重试")?
+                .context(t!("qq.auth_incomplete"))?
                 .to_str()?,
         )?;
         ensure!(
             redirect.scheme() == "https"
                 && redirect.host_str() == Some("y.qq.com")
                 && redirect.path() == "/portal/wx_redirect.html",
-            "QQ 返回了无效的音乐授权地址"
+            t!("qq.invalid_music_auth_url")
         );
         let code = redirect
             .query_pairs()
             .find(|(name, _)| name == "code")
             .map(|(_, value)| value.into_owned())
             .filter(|code| !code.is_empty())
-            .context("QQ 未返回音乐授权码")?;
+            .context(t!("qq.missing_auth_code"))?;
         let client = LoginClient::new(self.client_guid.clone());
         client
             .login_with_qq_code(&code)
             .await
-            .context("QQ 音乐凭据兑换失败")
+            .context(t!("qq.exchange_failed"))
     }
 }
 
 pub(super) fn session_cookie(jar: &Jar, url: &str, name: &str) -> Result<String> {
     let header = jar
         .cookies(&Url::parse(url)?)
-        .context("QQ 未返回授权会话 Cookie")?;
+        .context(t!("qq.missing_session_cookie"))?;
     for cookie in header.to_str()?.split(';') {
         if let Some((key, value)) = cookie.trim().split_once('=')
             && key == name
@@ -158,7 +158,7 @@ pub(super) fn session_cookie(jar: &Jar, url: &str, name: &str) -> Result<String>
             return Ok(value.to_owned());
         }
     }
-    bail!("QQ 授权会话缺少 {name}，请重新检测账号后重试")
+    bail!(t!("qq.session_missing", name = name))
 }
 
 pub async fn run_qq_login(events: mpsc::UnboundedSender<LoginEvent>, client_guid: String) {
@@ -243,14 +243,14 @@ async fn qr_login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: Strin
         let event = match status {
             0 => LoginEvent::Succeeded(
                 session
-                    .finish_login(redirect.context("QQ 未返回扫码授权地址")?)
+                    .finish_login(redirect.context(t!("qq.missing_qr_redirect"))?)
                     .await?,
             ),
             66 => LoginEvent::WaitingScan,
             67 => LoginEvent::WaitingConfirm,
             65 => LoginEvent::Expired,
-            68 => bail!("已取消 QQ 登录"),
-            _ => bail!("QQ 扫码返回未知状态：{status}"),
+            68 => bail!(t!("qq.canceled")),
+            _ => bail!(t!("qq.unknown_status", status = status)),
         };
         if events.send(event).is_err() || matches!(status, 0 | 65) {
             return Ok(());
@@ -265,12 +265,12 @@ fn parse_qr_status(body: &str) -> Result<(u16, Option<Url>)> {
         .trim_end_matches(';')
         .strip_prefix("ptuiCB('")
         .and_then(|args| args.strip_suffix("')"))
-        .context("QQ 扫码响应格式无效")?;
+        .context(t!("qq.invalid_qr_response"))?;
     let mut args = args.split("','");
-    let status = args.next().context("QQ 扫码响应缺少状态码")?.parse()?;
+    let status = args.next().context(t!("qq.missing_status"))?.parse()?;
     let redirect = if status == 0 {
         Some(parse_redirect(
-            args.nth(1).context("QQ 未返回扫码授权地址")?,
+            args.nth(1).context(t!("qq.missing_qr_redirect"))?,
         )?)
     } else {
         None
@@ -284,7 +284,7 @@ pub(super) fn parse_redirect(value: &str) -> Result<Url> {
         url.scheme() == "https"
             && url.host_str() == Some("ssl.ptlogin2.graph.qq.com")
             && url.path() == "/check_sig",
-        "QQ 返回了无效的授权地址"
+        t!("qq.invalid_auth_url")
     );
     Ok(url)
 }

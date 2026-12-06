@@ -72,9 +72,9 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .with_context(|| format!("无法加载“{}”的歌词", track.title))?;
+            .with_context(|| t!("lyrics.load_failed", title = track.title))?;
         parse_lyric_result(fallback, &track.mid)
-            .with_context(|| format!("无法解析“{}”的歌词", track.title))
+            .with_context(|| t!("lyrics.parse_failed", title = track.title))
     }
 }
 
@@ -120,9 +120,9 @@ fn decode_lyric_text(value: String, encrypted: bool) -> Result<String> {
 }
 
 fn decrypt_qrc_text(value: &str) -> Result<String> {
-    let mut encrypted = hex::decode(value).context("QRC 歌词不是有效的十六进制数据")?;
+    let mut encrypted = hex::decode(value).context(t!("lyrics.qrc_invalid_hex"))?;
     if encrypted.len() % 8 != 0 {
-        bail!("QRC 歌词密文长度不是 3DES 块大小的整数倍");
+        bail!(t!("lyrics.qrc_invalid_length"));
     }
 
     qrc_des::decrypt_in_place(&mut encrypted);
@@ -130,7 +130,7 @@ fn decrypt_qrc_text(value: &str) -> Result<String> {
     let mut decoded = String::new();
     ZlibDecoder::new(encrypted.as_slice())
         .read_to_string(&mut decoded)
-        .context("无法解压 QRC 歌词")?;
+        .context(t!("lyrics.qrc_decompress_failed"))?;
     Ok(decoded)
 }
 

@@ -267,7 +267,7 @@ impl SearchCardGridDelegate {
                 let playlist = playlist.clone();
                 let title = playlist.title.clone();
                 let subtitle = if playlist.owner.is_empty() {
-                    "QQ 音乐歌单".to_owned()
+                    t!("library.qq_playlist").into_owned()
                 } else {
                     playlist.owner.clone()
                 };
@@ -748,6 +748,10 @@ impl TrackTableDelegate {
         true
     }
 
+    pub fn refresh_columns(&mut self) {
+        self.columns = track_columns(self.available_width);
+    }
+
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
     }
@@ -1077,21 +1081,21 @@ fn track_columns(available_width: Pixels) -> Vec<Column> {
             .width(px(48.))
             .resizable(false)
             .movable(false),
-        Column::new("title", "标题")
+        Column::new("title", t!("library.column_title"))
             .width(title_width)
             .min_width(px(240.))
             .resizable(false),
     ];
     if !compact {
         columns.push(
-            Column::new("album", "专辑")
+            Column::new("album", t!("library.column_album"))
                 .width(flexible_width - title_width)
                 .min_width(px(136.))
                 .resizable(false),
         );
     }
     columns.push(
-        Column::new("duration", "时长")
+        Column::new("duration", t!("library.column_duration"))
             .width(px(84.))
             .min_width(px(72.))
             .text_right()
@@ -1103,19 +1107,24 @@ fn track_columns(available_width: Pixels) -> Vec<Column> {
 
 fn playlist_subtitle(playlist: &UserPlaylist) -> String {
     let kind = match playlist.id {
-        UserPlaylistId::Liked => "已点赞的歌曲",
-        UserPlaylistId::Daily => "每日推荐",
-        UserPlaylistId::Created { .. } => "创建的歌单",
-        UserPlaylistId::Favorite { .. } => "收藏的歌单",
-        UserPlaylistId::Recommended { .. } => "推荐歌单",
-        UserPlaylistId::Artist { .. } => "歌手",
-        UserPlaylistId::Album { .. } => "专辑",
-        UserPlaylistId::Chart { .. } => "排行榜",
-        UserPlaylistId::Search { .. } => "搜索结果",
-        UserPlaylistId::Recommendation { .. } => "个性化推荐",
+        UserPlaylistId::Liked => t!("library.liked"),
+        UserPlaylistId::Daily => t!("library.daily"),
+        UserPlaylistId::Created { .. } => t!("library.created"),
+        UserPlaylistId::Favorite { .. } => t!("library.favorite"),
+        UserPlaylistId::Recommended { .. } => t!("library.recommended"),
+        UserPlaylistId::Artist { .. } => t!("common.artist"),
+        UserPlaylistId::Album { .. } => t!("common.album"),
+        UserPlaylistId::Chart { .. } => t!("common.charts"),
+        UserPlaylistId::Search { .. } => t!("library.search"),
+        UserPlaylistId::Recommendation { .. } => t!("library.recommendation"),
     };
     if playlist.owner.is_empty() {
-        format!("{kind} · {} 首", playlist.track_count)
+        t!(
+            "library.subtitle_count",
+            kind = kind,
+            count = playlist.track_count
+        )
+        .into_owned()
     } else {
         format!("{kind} · {}", playlist.owner)
     }

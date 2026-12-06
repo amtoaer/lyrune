@@ -1,5 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+#[macro_use]
+extern crate rust_i18n;
+
+i18n!("locales", fallback = "zh-CN");
+
 mod app;
 mod cache;
 mod credentials;
@@ -97,6 +102,12 @@ pub(crate) fn set_tray_icon_style(style: TrayIconStyle, cx: &App) {
     }
 }
 
+pub(crate) fn refresh_tray_labels(cx: &App) {
+    if let Some(state) = cx.try_global::<TrayState>() {
+        state._tray.refresh_labels();
+    }
+}
+
 #[cfg(target_os = "linux")]
 struct MprisState {
     _service: mpris::MprisService,
@@ -162,6 +173,7 @@ fn main() {
             gpui_component::init(cx);
             cx.set_cursor_hide_mode(CursorHideMode::Never);
             let settings = SettingsStore::load().unwrap_or_default();
+            rust_i18n::set_locale(settings.language.locale());
             let fonts = design::resolve_fonts(
                 &settings.ui_font_families,
                 &settings.monospace_font_families,

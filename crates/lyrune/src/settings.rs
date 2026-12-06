@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -85,11 +86,11 @@ impl RepeatMode {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Off => "循环",
-            Self::All => "列表循环",
-            Self::One => "单曲循环",
+            Self::Off => t!("option.repeat_off"),
+            Self::All => t!("option.repeat_all"),
+            Self::One => t!("option.repeat_one"),
         }
     }
 }
@@ -132,10 +133,80 @@ impl WindowDecoration {
         }
     }
 
+    pub fn label(self) -> Cow<'static, str> {
+        match self {
+            Self::Ssd => t!("option.decoration_ssd"),
+            Self::Csd => t!("option.decoration_csd"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Language {
+    #[serde(rename = "en")]
+    English,
+    #[default]
+    #[serde(rename = "zh-CN")]
+    SimplifiedChinese,
+    #[serde(rename = "zh-TW")]
+    TraditionalChinese,
+}
+
+impl Language {
+    pub const ALL: [Self; 3] = [
+        Self::English,
+        Self::SimplifiedChinese,
+        Self::TraditionalChinese,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::English => "language-en",
+            Self::SimplifiedChinese => "language-zh-cn",
+            Self::TraditionalChinese => "language-zh-tw",
+        }
+    }
+
+    pub const fn locale(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::SimplifiedChinese => "zh-CN",
+            Self::TraditionalChinese => "zh-TW",
+        }
+    }
+
+    /// Each language is labeled in itself so it stays recognizable after switching.
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Ssd => "系统窗口装饰（SSD）",
-            Self::Csd => "客户端窗口装饰（CSD）",
+            Self::English => "English",
+            Self::SimplifiedChinese => "简体中文",
+            Self::TraditionalChinese => "繁體中文",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeEntry {
+    #[default]
+    Button,
+    Logo,
+}
+
+impl HomeEntry {
+    pub const ALL: [Self; 2] = [Self::Button, Self::Logo];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Button => "home-entry-button",
+            Self::Logo => "home-entry-logo",
+        }
+    }
+
+    pub fn label(self) -> Cow<'static, str> {
+        match self {
+            Self::Button => t!("option.home_button"),
+            Self::Logo => t!("option.home_logo"),
         }
     }
 }
@@ -152,12 +223,12 @@ impl TrayIconStyle {
         }
     }
 
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Light => "亮色",
-            Self::Dark => "暗色",
-            Self::Auto => "系统",
-            Self::Color => "彩色",
+            Self::Light => t!("option.light"),
+            Self::Dark => t!("option.dark"),
+            Self::Auto => t!("option.system"),
+            Self::Color => t!("option.color"),
         }
     }
 
@@ -192,11 +263,11 @@ impl ColorThemeMode {
         }
     }
 
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Light => "亮色",
-            Self::Dark => "暗色",
-            Self::Auto => "系统",
+            Self::Light => t!("option.light"),
+            Self::Dark => t!("option.dark"),
+            Self::Auto => t!("option.system"),
         }
     }
 
@@ -235,13 +306,13 @@ impl FrameRate {
         }
     }
 
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Fps30 => "30",
-            Self::Fps60 => "60",
-            Self::Fps90 => "90",
-            Self::Fps120 => "120",
-            Self::Display => "默认",
+            Self::Fps30 => Cow::Borrowed("30"),
+            Self::Fps60 => Cow::Borrowed("60"),
+            Self::Fps90 => Cow::Borrowed("90"),
+            Self::Fps120 => Cow::Borrowed("120"),
+            Self::Display => t!("option.default_frame_rate"),
         }
     }
 
@@ -281,6 +352,8 @@ pub struct AppSettings {
     legacy_color_theme: Option<ColorTheme>,
     pub tray_icon_style: TrayIconStyle,
     pub window_decoration: WindowDecoration,
+    pub language: Language,
+    pub home_entry: HomeEntry,
     pub ui_font_families: Vec<String>,
     pub monospace_font_families: Vec<String>,
     pub lyric_font_families: Vec<String>,
@@ -320,6 +393,8 @@ impl Default for AppSettings {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::default(),
             window_decoration: WindowDecoration::default(),
+            language: Language::default(),
+            home_entry: HomeEntry::default(),
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
@@ -556,9 +631,9 @@ impl CdnCacheStore {
         let serialized = match fs::read_to_string(path) {
             Ok(serialized) => serialized,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(CdnCache::default()),
-            Err(error) => return Err(error).context("无法读取 CDN 缓存"),
+            Err(error) => return Err(error).context(t!("cache.cdn_read_failed")),
         };
-        serde_json::from_str(&serialized).context("CDN 缓存格式无效")
+        serde_json::from_str(&serialized).context(t!("cache.cdn_invalid"))
     }
 
     fn save_to(path: &Path, cache: &CdnCache) -> Result<()> {
@@ -654,7 +729,7 @@ fn settings_path() -> Result<PathBuf> {
 fn cdn_cache_path() -> Result<PathBuf> {
     ProjectDirs::from("dev", "lyrune", "Lyrune")
         .map(|dirs| dirs.cache_dir().join("cdn.json"))
-        .context("无法确定 CDN 缓存目录")
+        .context(t!("cache.cdn_dir_unknown"))
 }
 
 fn is_fresh(fetched_at_secs: u64, now_secs: u64, ttl: Duration) -> bool {
@@ -816,6 +891,8 @@ mod tests {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::Light,
             window_decoration: WindowDecoration::Csd,
+            language: Language::English,
+            home_entry: HomeEntry::Button,
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
@@ -893,6 +970,8 @@ mod tests {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::Dark,
             window_decoration: WindowDecoration::Ssd,
+            language: Language::TraditionalChinese,
+            home_entry: HomeEntry::Logo,
             ui_font_families: vec!["Inter".to_owned(), "Noto Sans CJK SC".to_owned()],
             monospace_font_families: vec!["JetBrains Mono".to_owned()],
             lyric_font_families: vec!["LXGW WenKai".to_owned(), "Noto Sans JP".to_owned()],
@@ -954,6 +1033,8 @@ mod tests {
         );
         assert_eq!(restored.tray_icon_style, expected.tray_icon_style);
         assert_eq!(restored.window_decoration, expected.window_decoration);
+        assert_eq!(restored.language, expected.language);
+        assert_eq!(restored.home_entry, expected.home_entry);
         assert_eq!(restored.ui_font_families, expected.ui_font_families);
         assert_eq!(
             restored.monospace_font_families,

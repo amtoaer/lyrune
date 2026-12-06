@@ -98,12 +98,12 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .with_context(|| format!("无法获取“{}”的播放地址", track.title))?;
+            .with_context(|| t!("playback.url_failed", title = track.title))?;
 
         let entries = data
             .get("midurlinfo")
             .and_then(Value::as_array)
-            .context("QQ 音乐播放地址响应缺少 midurlinfo")?;
+            .context(t!("playback.missing_midurlinfo"))?;
 
         let mut domains = self.cached_cdn_domains().await;
         append_unique_domains(&mut domains, playback_stream_domains(&data));
@@ -198,28 +198,28 @@ impl ProtocolClient {
             .json(&body)
             .send()
             .await
-            .context("QQ 音乐加密播放地址请求失败")?
+            .context(t!("playback.encrypted_request_failed"))?
             .error_for_status()
-            .context("QQ 音乐加密播放地址被拒绝")?
+            .context(t!("playback.encrypted_rejected"))?
             .json::<Value>()
             .await
-            .context("QQ 音乐加密播放地址不是有效 JSON")?;
+            .context(t!("playback.encrypted_invalid_json"))?;
         let top_code = integer_field(&response, &["code"]).unwrap_or_default();
         if top_code != 0 {
-            bail!("QQ 音乐加密播放接口返回错误码 {top_code}");
+            bail!(t!("playback.encrypted_error_code", code = top_code));
         }
         let request = response
             .get("req_1")
-            .context("QQ 音乐加密播放响应缺少 req_1")?;
+            .context(t!("playback.encrypted_missing_req"))?;
         let request_code = integer_field(request, &["code"]).unwrap_or_default();
         if request_code != 0 {
-            bail!("QQ 音乐加密播放接口返回错误码 {request_code}");
+            bail!(t!("playback.encrypted_error_code", code = request_code));
         }
         let entries = request
             .get("data")
             .and_then(|data| data.get("midurlinfo"))
             .and_then(Value::as_array)
-            .context("QQ 音乐加密播放响应缺少 midurlinfo")?;
+            .context(t!("playback.encrypted_missing_midurlinfo"))?;
         let mut domains = self.cached_cdn_domains().await;
         append_unique_domains(
             &mut domains,

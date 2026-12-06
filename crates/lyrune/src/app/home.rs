@@ -59,12 +59,12 @@ impl BrowserView {
             return;
         }
         let Some(credential) = self.account.read(cx).credential.clone() else {
-            self.home.error = Some("请先登录 QQ 音乐".to_owned());
+            self.home.error = Some(t!("common.sign_in_first").into_owned());
             cx.notify();
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.home.error = Some("QQ 音乐客户端不可用".to_owned());
+            self.home.error = Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -80,7 +80,7 @@ impl BrowserView {
                 client.recommended_playlists(&credential, 0, 20),
             )
             .await
-            .context("QQ 音乐主页请求等待超过 30 秒")
+            .context(t!("home.request_timeout"))
             .and_then(|result| result)
         });
 
@@ -100,7 +100,8 @@ impl BrowserView {
                         this.home.error = None;
                     }
                     Err(error) => {
-                        this.home.error = Some(format!("加载主页推荐失败：{error:#}"));
+                        this.home.error =
+                            Some(t!("home.load_failed", error = format!("{error:#}")).into_owned());
                     }
                 }
                 cx.notify();
@@ -138,7 +139,7 @@ impl BrowserView {
                 let cover = playlist_cover(&playlist, cover_size, px(14.), scale_factor, cx);
                 let title = playlist.title.clone();
                 let subtitle = if playlist.description.is_empty() {
-                    "为你推荐".to_owned()
+                    t!("home.for_you").into_owned()
                 } else {
                     playlist.description.clone()
                 };
@@ -207,12 +208,17 @@ impl BrowserView {
                                 .min_w_0()
                                 .items_start()
                                 .gap_2()
-                                .child(div().text_size(px(22.)).font_semibold().child("每日推荐"))
+                                .child(
+                                    div()
+                                        .text_size(px(22.))
+                                        .font_semibold()
+                                        .child(t!("home.daily")),
+                                )
                                 .child(
                                     div()
                                         .text_sm()
                                         .text_color(theme.muted_foreground)
-                                        .child("为你每天更新"),
+                                        .child(t!("home.daily_subtitle")),
                                 ),
                         )
                         .child(
@@ -229,9 +235,9 @@ impl BrowserView {
                     let profile = this.account.read(cx).profile.as_ref();
                     let playlist = UserPlaylist {
                         id: UserPlaylistId::Daily,
-                        title: "每日 30 首".to_owned(),
+                        title: t!("home.daily_title").into_owned(),
                         cover_url: None,
-                        description: "为你每天更新".to_owned(),
+                        description: t!("home.daily_subtitle").into_owned(),
                         owner: profile
                             .map(|profile| profile.nickname.clone())
                             .unwrap_or_default(),
@@ -261,13 +267,18 @@ impl BrowserView {
                             .min_w_0()
                             .items_start()
                             .gap_1()
-                            .child(div().text_size(px(15.)).font_semibold().child("专属雷达"))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_semibold()
+                                    .child(t!("home.radar")),
+                            )
                             .child(
                                 div()
                                     .truncate()
                                     .text_sm()
                                     .text_color(theme.muted_foreground)
-                                    .child("不断更新的个性推荐"),
+                                    .child(t!("home.radar_subtitle")),
                             ),
                     ),
                 )
@@ -295,13 +306,18 @@ impl BrowserView {
                             .min_w_0()
                             .items_start()
                             .gap_1()
-                            .child(div().text_size(px(15.)).font_semibold().child("猜你喜欢"))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_semibold()
+                                    .child(t!("home.guess")),
+                            )
                             .child(
                                 div()
                                     .truncate()
                                     .text_sm()
                                     .text_color(theme.muted_foreground)
-                                    .child("持续生成的个性漫游"),
+                                    .child(t!("home.guess_subtitle")),
                             ),
                     ),
                 )
@@ -343,12 +359,12 @@ impl BrowserView {
                                                             px(24.)
                                                         })
                                                         .font_semibold()
-                                                        .child("智能推荐"),
+                                                        .child(t!("home.smart")),
                                                 )
                                                 .child(
                                                     Button::new("home-charts")
                                                         .ghost()
-                                                        .label("排行榜 ›")
+                                                        .label(t!("home.charts_link"))
                                                         .on_click(cx.listener(
                                                             |this, _, window, cx| {
                                                                 this.show_charts(window, cx)
@@ -385,7 +401,7 @@ impl BrowserView {
                                             div()
                                                 .text_size(if narrow { px(22.) } else { px(24.) })
                                                 .font_semibold()
-                                                .child("今日歌单"),
+                                                .child(t!("home.today_playlists")),
                                         )
                                         .when_some(self.home.error.clone(), |header, error| {
                                             header.child(
@@ -406,21 +422,21 @@ impl BrowserView {
                                                     .with_size(px(20.))
                                                     .color(theme.primary),
                                             )
-                                            .child("正在加载主页推荐…"),
+                                            .child(t!("home.loading")),
                                     )
                                 })
                                 .when(self.home.error.is_some(), |view| {
                                     view.child(
                                         Button::new("retry-home")
                                             .outline()
-                                            .label("重新加载")
+                                            .label(t!("common.reload"))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.load_home(cx)),
                                             ),
                                     )
                                 })
                                 .when(self.home.loaded && self.home.playlists.is_empty(), |view| {
-                                    view.child("QQ 音乐暂时没有返回可显示的歌单推荐")
+                                    view.child(t!("home.empty"))
                                 })
                                 .child(h_flex().items_start().flex_wrap().gap_4().children(cards)),
                         ),

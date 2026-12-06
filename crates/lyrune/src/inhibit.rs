@@ -9,7 +9,6 @@ use zbus_systemd::zbus::{Connection, zvariant::OwnedFd};
 use crate::runtime::RUNTIME;
 
 const INHIBIT_APP_ID: &str = "Lyrune";
-const INHIBIT_REASON: &str = "Lyrune 正在播放音乐";
 
 pub struct InhibitHandle {
     updates: watch::Sender<bool>,
@@ -106,11 +105,12 @@ async fn acquire(backend: &Backend) -> Result<Inhibition> {
 }
 
 async fn acquire_portal(proxy: &InhibitProxy) -> Result<Inhibition> {
+    let reason = t!("playback.inhibit_reason");
     let request = proxy
         .inhibit(
             None,
             InhibitFlags::Suspend.into(),
-            InhibitOptions::default().set_reason(INHIBIT_REASON),
+            InhibitOptions::default().set_reason(&*reason),
         )
         .await?;
     request.response()?;
@@ -124,7 +124,7 @@ async fn acquire_logind(connection: &Connection) -> Result<Inhibition> {
             .inhibit(
                 "sleep".to_owned(),
                 INHIBIT_APP_ID.to_owned(),
-                INHIBIT_REASON.to_owned(),
+                t!("playback.inhibit_reason").into_owned(),
                 "block".to_owned(),
             )
             .await?,

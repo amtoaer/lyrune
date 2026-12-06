@@ -57,7 +57,7 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.charts.error = Some("QQ 音乐客户端不可用".to_owned());
+            self.charts.error = Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -69,12 +69,12 @@ impl BrowserView {
         let task = RUNTIME.spawn(async move {
             tokio::time::timeout(Duration::from_secs(30), client.chart_groups(&credential))
                 .await
-                .context("QQ 音乐排行榜请求等待超过 30 秒")?
+                .context(t!("charts.request_timeout"))?
         });
         cx.spawn(async move |this, cx| {
             let result = task
                 .await
-                .context("排行榜加载任务异常退出")
+                .context(t!("charts.task_failed"))
                 .and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 if this.charts.generation != generation {
@@ -92,7 +92,11 @@ impl BrowserView {
                         this.charts.groups = Arc::new(groups);
                         this.charts.fetched_at_secs = unix_timestamp_secs();
                     }
-                    Err(error) => this.charts.error = Some(format!("加载排行榜失败：{error:#}")),
+                    Err(error) => {
+                        this.charts.error = Some(
+                            t!("charts.load_failed", error = format!("{error:#}")).into_owned(),
+                        )
+                    }
                 }
                 cx.notify();
             });
@@ -266,13 +270,13 @@ impl BrowserView {
                                         div()
                                             .text_size(if narrow { px(22.) } else { px(24.) })
                                             .font_semibold()
-                                            .child("排行榜"),
+                                            .child(t!("common.charts")),
                                     )
                                     .when(self.charts.error.is_some(), |header| {
                                         header.child(
                                             Button::new("retry-charts")
                                                 .ghost()
-                                                .label("重试")
+                                                .label(t!("common.retry"))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.load_charts(true, cx)
                                                 })),
@@ -287,7 +291,7 @@ impl BrowserView {
                                         .child(
                                             Spinner::new().with_size(px(20.)).color(theme.primary),
                                         )
-                                        .child("正在加载排行榜…"),
+                                        .child(t!("charts.loading")),
                                 )
                             })
                             .when_some(self.charts.error.clone(), |view, error| {
@@ -297,7 +301,7 @@ impl BrowserView {
                                 !self.charts.loading
                                     && self.charts.error.is_none()
                                     && groups.is_empty(),
-                                |view| view.child("暂无排行榜"),
+                                |view| view.child(t!("charts.empty")),
                             )
                             .child(v_flex().w_full().gap_6().children(sections)),
                     ),
@@ -314,8 +318,8 @@ impl BrowserView {
             return div().into_any_element();
         };
         let label = period.split_once('_').map_or_else(
-            || format!("更新于 {period}"),
-            |(year, week)| format!("{year} 年第 {week} 周"),
+            || t!("charts.updated_at", period = period),
+            |(year, week)| t!("charts.year_week", year = year, week = week),
         );
         let chart = self
             .charts
@@ -447,7 +451,7 @@ impl BrowserView {
                             .w_full()
                             .h(row_height)
                             .flex_shrink_0()
-                            .label(format!("第 {week} 周"))
+                            .label(t!("charts.week", week = week))
                             .when(value == period, |button| {
                                 button.text_color(theme.primary).bg(theme.muted)
                             })

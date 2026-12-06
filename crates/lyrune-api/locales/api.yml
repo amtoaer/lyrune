@@ -1,0 +1,617 @@
+_version: 2
+credential:
+  rejected:
+    en: "QQ Music credentials are no longer valid (error code %{code}). Please sign in again."
+    zh-CN: "QQ 音乐登录凭据已失效（错误码 %{code}），请重新登录"
+    zh-TW: "QQ 音樂登入憑證已失效（錯誤碼 %{code}），請重新登入"
+  revoked:
+    en: "QQ Music credentials have been revoked"
+    zh-CN: "QQ 音乐登录凭据已注销"
+    zh-TW: "QQ 音樂登入憑證已註銷"
+  refresh_failed:
+    en: "Failed to refresh QQ Music credentials"
+    zh-CN: "QQ 音乐凭据刷新失败"
+    zh-TW: "QQ 音樂憑證更新失敗"
+login:
+  device_id_missing:
+    en: "The device ID was not saved. Check the app settings and restart."
+    zh-CN: "设备标识未保存，请检查应用设置后重新启动"
+    zh-TW: "裝置識別碼未儲存，請檢查應用程式設定後重新啟動"
+  qr_session_failed:
+    en: "Failed to create a QQ Music QR login session"
+    zh-CN: "无法创建 QQ 音乐扫码会话"
+    zh-TW: "無法建立 QQ 音樂掃碼登入工作階段"
+  qr_unrecognized:
+    en: "QQ Music returned an unrecognized QR code"
+    zh-CN: "QQ 音乐返回了无法识别的二维码"
+    zh-TW: "QQ 音樂傳回了無法辨識的 QR 碼"
+  qr_decode_failed:
+    en: "Failed to decode the QQ Music QR code"
+    zh-CN: "无法解码 QQ 音乐二维码"
+    zh-TW: "無法解碼 QQ 音樂 QR 碼"
+  qr_status_failed:
+    en: "Failed to query the QQ Music QR login status"
+    zh-CN: "QQ 音乐扫码状态查询失败"
+    zh-TW: "QQ 音樂掃碼狀態查詢失敗"
+  server_error:
+    en: "QQ Music sign-in failed (error code %{code}): %{detail}"
+    zh-CN: "QQ 音乐登录失败（错误码 %{code}）：%{detail}"
+    zh-TW: "QQ 音樂登入失敗（錯誤碼 %{code}）：%{detail}"
+  server_hint:
+    en: "%{detail} (Tencent says: %{hint})"
+    zh-CN: "%{detail}（腾讯提示：%{hint}）"
+    zh-TW: "%{detail}（騰訊提示：%{hint}）"
+  feedback_link:
+    en: "; help link: "
+    zh-CN: "；处理链接："
+    zh-TW: "；處理連結："
+  code:
+    expired:
+      en: "Sign-in authorization has expired. Please sign in again."
+      zh-CN: "登录授权已过期，请重新登录"
+      zh-TW: "登入授權已過期，請重新登入"
+    invalid_params:
+      en: "Invalid sign-in parameters. Please start the sign-in again."
+      zh-CN: "登录参数无效，请重新发起登录"
+      zh-TW: "登入參數無效，請重新發起登入"
+    captcha_invalid:
+      en: "The verification code is incorrect or has already been used"
+      zh-CN: "验证码错误或已经使用"
+      zh-TW: "驗證碼錯誤或已使用"
+    binding_abnormal:
+      en: "The account binding status is abnormal"
+      zh-CN: "账号绑定状态异常"
+      zh-TW: "帳號綁定狀態異常"
+    binding_incomplete:
+      en: "The account has not completed the required binding"
+      zh-CN: "账号尚未完成必要绑定"
+      zh-TW: "帳號尚未完成必要綁定"
+    restricted:
+      en: "Sign-in for this account is restricted. Check the account status in the official QQ Music app."
+      zh-CN: "账号登录受到限制，请在 QQ 音乐官方客户端中检查账号状态"
+      zh-TW: "帳號登入受到限制，請在 QQ 音樂官方用戶端中檢查帳號狀態"
+    device_limit:
+      en: "The device limit has been reached. Remove old devices in the official QQ Music app's device management, then try again."
+      zh-CN: "登录设备数量已达上限，请在 QQ 音乐官方客户端的设备管理中移除旧设备后重试"
+      zh-TW: "登入裝置數量已達上限，請在 QQ 音樂官方用戶端的裝置管理中移除舊裝置後重試"
+    banned:
+      en: "The account has been banned. Check the account status in the official QQ Music app."
+      zh-CN: "账号已被封禁，请在 QQ 音乐官方客户端中检查账号状态"
+      zh-TW: "帳號已被停權，請在 QQ 音樂官方用戶端中檢查帳號狀態"
+    too_frequent:
+      en: "Too many sign-in attempts. Please try again later."
+      zh-CN: "登录操作过于频繁，请稍后再试"
+      zh-TW: "登入操作過於頻繁，請稍後再試"
+    rejected:
+      en: "QQ Music rejected the sign-in request"
+      zh-CN: "QQ 音乐拒绝了登录请求"
+      zh-TW: "QQ 音樂拒絕了登入請求"
+client:
+  http_client_failed:
+    en: "Failed to create the QQ Music HTTP client"
+    zh-CN: "无法创建 QQ 音乐 HTTP 客户端"
+    zh-TW: "無法建立 QQ 音樂 HTTP 用戶端"
+gateway:
+  request_failed:
+    en: "QQ Music gateway request failed"
+    zh-CN: "QQ 音乐网关请求失败"
+    zh-TW: "QQ 音樂閘道請求失敗"
+  rejected:
+    en: "QQ Music gateway rejected the request"
+    zh-CN: "QQ 音乐网关拒绝了请求"
+    zh-TW: "QQ 音樂閘道拒絕了請求"
+  invalid_json:
+    en: "QQ Music gateway returned invalid JSON"
+    zh-CN: "QQ 音乐网关返回了无效 JSON"
+    zh-TW: "QQ 音樂閘道傳回了無效的 JSON"
+  error_code:
+    en: "QQ Music gateway returned error code %{code}"
+    zh-CN: "QQ 音乐网关返回错误码 %{code}"
+    zh-TW: "QQ 音樂閘道傳回錯誤碼 %{code}"
+  missing_result:
+    en: "QQ Music gateway response is missing result"
+    zh-CN: "QQ 音乐网关响应缺少 result"
+    zh-TW: "QQ 音樂閘道回應缺少 result"
+  business_error_code:
+    en: "QQ Music API returned error code %{code}"
+    zh-CN: "QQ 音乐业务接口返回错误码 %{code}"
+    zh-TW: "QQ 音樂業務介面傳回錯誤碼 %{code}"
+  missing_data:
+    en: "QQ Music gateway response is missing data"
+    zh-CN: "QQ 音乐网关响应缺少 data"
+    zh-TW: "QQ 音樂閘道回應缺少 data"
+cdn:
+  dispatch_failed:
+    en: "Failed to get QQ Music CDN dispatch info"
+    zh-CN: "无法获取 QQ 音乐 CDN 调度信息"
+    zh-TW: "無法取得 QQ 音樂 CDN 調度資訊"
+  no_nodes:
+    en: "QQ Music CDN dispatch returned no available nodes"
+    zh-CN: "QQ 音乐 CDN 调度没有返回可用节点"
+    zh-TW: "QQ 音樂 CDN 調度沒有傳回可用節點"
+charts:
+  load_failed:
+    en: "Failed to load QQ Music charts"
+    zh-CN: "无法加载 QQ 音乐排行榜"
+    zh-TW: "無法載入 QQ 音樂排行榜"
+  catalog_changed:
+    en: "The QQ Music chart catalog format has changed"
+    zh-CN: "QQ 音乐排行榜目录格式发生了变化"
+    zh-TW: "QQ 音樂排行榜目錄格式已變更"
+  tracks_failed:
+    en: "Failed to load QQ Music chart tracks"
+    zh-CN: "无法加载 QQ 音乐榜单歌曲"
+    zh-TW: "無法載入 QQ 音樂榜單歌曲"
+  detail_changed:
+    en: "The QQ Music chart detail format has changed"
+    zh-CN: "QQ 音乐榜单详情格式发生了变化"
+    zh-TW: "QQ 音樂榜單詳情格式已變更"
+  mismatch:
+    en: "QQ Music returned a chart or period that does not match the request"
+    zh-CN: "QQ 音乐返回的榜单或期数与请求不符"
+    zh-TW: "QQ 音樂傳回的榜單或期數與請求不符"
+library:
+  liked_user_id:
+    en: "Failed to complete the user ID needed for “Liked Songs”"
+    zh-CN: "无法补全“已点赞的歌曲”所需的用户标识"
+    zh-TW: "無法補全「按讚的歌曲」所需的使用者識別碼"
+  default_nickname:
+    en: "QQ Music User"
+    zh-CN: "QQ 音乐用户"
+    zh-TW: "QQ 音樂使用者"
+  liked_summary_failed:
+    en: "Failed to read the “Liked Songs” summary"
+    zh-CN: "无法读取“已点赞的歌曲”概要"
+    zh-TW: "無法讀取「按讚的歌曲」摘要"
+  created_failed:
+    en: "Failed to load the user's QQ Music playlists"
+    zh-CN: "无法加载用户创建的 QQ 音乐歌单"
+    zh-TW: "無法載入使用者建立的 QQ 音樂歌單"
+  favorite_failed:
+    en: "Failed to load the user's saved QQ Music playlists"
+    zh-CN: "无法加载用户收藏的 QQ 音乐歌单"
+    zh-TW: "無法載入使用者收藏的 QQ 音樂歌單"
+  recommended_failed:
+    en: "Failed to load recommended QQ Music playlists"
+    zh-CN: "无法加载 QQ 音乐推荐歌单"
+    zh-TW: "無法載入 QQ 音樂推薦歌單"
+  radar_failed:
+    en: "Failed to load QQ Music Radar"
+    zh-CN: "无法加载 QQ 音乐专属雷达"
+    zh-TW: "無法載入 QQ 音樂專屬雷達"
+  radar_changed:
+    en: "The QQ Music Radar data format has changed"
+    zh-CN: "QQ 音乐专属雷达数据格式发生了变化"
+    zh-TW: "QQ 音樂專屬雷達資料格式已變更"
+  guess_failed:
+    en: "Failed to load QQ Music Guess You Like"
+    zh-CN: "无法加载 QQ 音乐猜你喜欢"
+    zh-TW: "無法載入 QQ 音樂猜你喜歡"
+  guess_changed:
+    en: "The QQ Music Guess You Like data format has changed"
+    zh-CN: "QQ 音乐猜你喜欢数据格式发生了变化"
+    zh-TW: "QQ 音樂猜你喜歡資料格式已變更"
+  daily_failed:
+    en: "Failed to load QQ Music Daily 30"
+    zh-CN: "无法加载 QQ 音乐每日 30 首"
+    zh-TW: "無法載入 QQ 音樂每日 30 首"
+  search_queue_local:
+    en: "A search play queue can only be restored from the local cache"
+    zh-CN: "搜索播放队列只能从本地缓存恢复"
+    zh-TW: "搜尋播放佇列只能從本機快取還原"
+  recommendation_no_detail:
+    en: "Recommendation queues do not use the playlist detail API"
+    zh-CN: "推荐播放队列不使用歌单详情接口"
+    zh-TW: "推薦播放佇列不使用歌單詳情介面"
+  collection_failed:
+    en: "Failed to load the QQ Music collection “%{title}”"
+    zh-CN: "无法加载 QQ 音乐媒体集合“%{title}”"
+    zh-TW: "無法載入 QQ 音樂媒體集合「%{title}」"
+  liked_state_failed:
+    en: "Failed to read the like status of track %{mid}"
+    zh-CN: "无法读取歌曲 %{mid} 的喜欢状态"
+    zh-TW: "無法讀取歌曲 %{mid} 的喜歡狀態"
+  liked_state_changed:
+    en: "The QQ Music like status response format has changed"
+    zh-CN: "QQ 音乐喜欢状态响应格式发生了变化"
+    zh-TW: "QQ 音樂喜歡狀態回應格式已變更"
+  missing_song_id:
+    en: "“%{title}” has no numeric ID, so its like status cannot be changed"
+    zh-CN: "歌曲“%{title}”缺少数字 ID，无法修改喜欢状态"
+    zh-TW: "歌曲「%{title}」缺少數字 ID，無法修改喜歡狀態"
+  like_failed:
+    en: "Failed to like “%{title}”"
+    zh-CN: "无法喜欢歌曲“%{title}”"
+    zh-TW: "無法喜歡歌曲「%{title}」"
+  unlike_failed:
+    en: "Failed to unlike “%{title}”"
+    zh-CN: "无法取消喜欢歌曲“%{title}”"
+    zh-TW: "無法取消喜歡歌曲「%{title}」"
+  write_error_code:
+    en: "QQ Music playlist write API returned error code %{code}"
+    zh-CN: "QQ 音乐歌单写入接口返回错误码 %{code}"
+    zh-TW: "QQ 音樂歌單寫入介面傳回錯誤碼 %{code}"
+  collection_no_detail:
+    en: "This collection does not use the playlist detail API"
+    zh-CN: "该媒体集合不使用歌单详情接口"
+    zh-TW: "此媒體集合不使用歌單詳情介面"
+  missing_encrypted_uin:
+    en: "The QQ Music profile does not include an encrypted user ID"
+    zh-CN: "QQ 音乐用户资料没有包含加密用户标识"
+    zh-TW: "QQ 音樂使用者資料未包含加密使用者識別碼"
+  profile_request_failed:
+    en: "QQ Music profile request failed"
+    zh-CN: "QQ 音乐用户资料请求失败"
+    zh-TW: "QQ 音樂使用者資料請求失敗"
+  profile_rejected:
+    en: "QQ Music profile API rejected the request"
+    zh-CN: "QQ 音乐用户资料接口拒绝了请求"
+    zh-TW: "QQ 音樂使用者資料介面拒絕了請求"
+  profile_invalid_json:
+    en: "QQ Music profile is not valid JSON"
+    zh-CN: "QQ 音乐用户资料不是有效 JSON"
+    zh-TW: "QQ 音樂使用者資料不是有效的 JSON"
+  daily_invalid:
+    en: "Invalid Daily 30 response format"
+    zh-CN: "每日 30 首响应格式无效"
+    zh-TW: "每日 30 首回應格式無效"
+  daily_error_code:
+    en: "Daily 30 returned error code %{code} / %{subcode}"
+    zh-CN: "每日 30 首返回错误码 %{code} / %{subcode}"
+    zh-TW: "每日 30 首傳回錯誤碼 %{code} / %{subcode}"
+  daily_empty:
+    en: "QQ Music has not returned today's recommended tracks yet"
+    zh-CN: "QQ 音乐尚未返回今日推荐歌曲"
+    zh-TW: "QQ 音樂尚未傳回今日推薦歌曲"
+  playlist_changed:
+    en: "The data format of QQ Music playlist “%{title}” has changed"
+    zh-CN: "QQ 音乐歌单“%{title}”的数据格式发生了变化"
+    zh-TW: "QQ 音樂歌單「%{title}」的資料格式已變更"
+  track_missing_mid:
+    en: "Track is missing mid"
+    zh-CN: "歌曲缺少 mid"
+    zh-TW: "歌曲缺少 mid"
+  track_missing_title:
+    en: "Track is missing a title"
+    zh-CN: "歌曲缺少标题"
+    zh-TW: "歌曲缺少標題"
+  recommendation_missing_tracks:
+    en: "Recommendation result is missing the track list"
+    zh-CN: "推荐结果缺少歌曲列表"
+    zh-TW: "推薦結果缺少歌曲清單"
+  recommended_missing_list:
+    en: "Recommended playlist result is missing List"
+    zh-CN: "推荐歌单结果缺少 List"
+    zh-TW: "推薦歌單結果缺少 List"
+lyrics:
+  load_failed:
+    en: "Failed to load lyrics for “%{title}”"
+    zh-CN: "无法加载“%{title}”的歌词"
+    zh-TW: "無法載入「%{title}」的歌詞"
+  parse_failed:
+    en: "Failed to parse lyrics for “%{title}”"
+    zh-CN: "无法解析“%{title}”的歌词"
+    zh-TW: "無法解析「%{title}」的歌詞"
+  qrc_invalid_hex:
+    en: "QRC lyrics are not valid hexadecimal data"
+    zh-CN: "QRC 歌词不是有效的十六进制数据"
+    zh-TW: "QRC 歌詞不是有效的十六進位資料"
+  qrc_invalid_length:
+    en: "QRC lyrics ciphertext length is not a multiple of the 3DES block size"
+    zh-CN: "QRC 歌词密文长度不是 3DES 块大小的整数倍"
+    zh-TW: "QRC 歌詞密文長度不是 3DES 區塊大小的整數倍"
+  qrc_decompress_failed:
+    en: "Failed to decompress QRC lyrics"
+    zh-CN: "无法解压 QRC 歌词"
+    zh-TW: "無法解壓縮 QRC 歌詞"
+playback:
+  url_failed:
+    en: "Failed to get the playback URL for “%{title}”"
+    zh-CN: "无法获取“%{title}”的播放地址"
+    zh-TW: "無法取得「%{title}」的播放網址"
+  missing_midurlinfo:
+    en: "QQ Music playback URL response is missing midurlinfo"
+    zh-CN: "QQ 音乐播放地址响应缺少 midurlinfo"
+    zh-TW: "QQ 音樂播放網址回應缺少 midurlinfo"
+  encrypted_request_failed:
+    en: "QQ Music encrypted playback URL request failed"
+    zh-CN: "QQ 音乐加密播放地址请求失败"
+    zh-TW: "QQ 音樂加密播放網址請求失敗"
+  encrypted_rejected:
+    en: "QQ Music encrypted playback URL request was rejected"
+    zh-CN: "QQ 音乐加密播放地址被拒绝"
+    zh-TW: "QQ 音樂加密播放網址遭拒絕"
+  encrypted_invalid_json:
+    en: "QQ Music encrypted playback URL is not valid JSON"
+    zh-CN: "QQ 音乐加密播放地址不是有效 JSON"
+    zh-TW: "QQ 音樂加密播放網址不是有效的 JSON"
+  encrypted_error_code:
+    en: "QQ Music encrypted playback API returned error code %{code}"
+    zh-CN: "QQ 音乐加密播放接口返回错误码 %{code}"
+    zh-TW: "QQ 音樂加密播放介面傳回錯誤碼 %{code}"
+  encrypted_missing_req:
+    en: "QQ Music encrypted playback response is missing req_1"
+    zh-CN: "QQ 音乐加密播放响应缺少 req_1"
+    zh-TW: "QQ 音樂加密播放回應缺少 req_1"
+  encrypted_missing_midurlinfo:
+    en: "QQ Music encrypted playback response is missing midurlinfo"
+    zh-CN: "QQ 音乐加密播放响应缺少 midurlinfo"
+    zh-TW: "QQ 音樂加密播放回應缺少 midurlinfo"
+search:
+  empty_query:
+    en: "Search keywords cannot be empty"
+    zh-CN: "搜索关键词不能为空"
+    zh-TW: "搜尋關鍵字不能為空"
+  songs_changed:
+    en: "The QQ Music song search result format has changed"
+    zh-CN: "QQ 音乐单曲搜索结果格式发生了变化"
+    zh-TW: "QQ 音樂單曲搜尋結果格式已變更"
+  artists_changed:
+    en: "The QQ Music artist search result format has changed"
+    zh-CN: "QQ 音乐歌手搜索结果格式发生了变化"
+    zh-TW: "QQ 音樂歌手搜尋結果格式已變更"
+  albums_changed:
+    en: "The QQ Music album search result format has changed"
+    zh-CN: "QQ 音乐专辑搜索结果格式发生了变化"
+    zh-TW: "QQ 音樂專輯搜尋結果格式已變更"
+  playlists_changed:
+    en: "The QQ Music playlist search result format has changed"
+    zh-CN: "QQ 音乐歌单搜索结果格式发生了变化"
+    zh-TW: "QQ 音樂歌單搜尋結果格式已變更"
+  artist_albums_failed:
+    en: "Failed to load albums by “%{name}”"
+    zh-CN: "无法加载歌手“%{name}”的专辑"
+    zh-TW: "無法載入歌手「%{name}」的專輯"
+  artist_albums_changed:
+    en: "The QQ Music artist album list format has changed"
+    zh-CN: "QQ 音乐歌手专辑列表格式发生了变化"
+    zh-TW: "QQ 音樂歌手專輯清單格式已變更"
+  failed:
+    en: "Failed to search QQ Music for “%{query}”"
+    zh-CN: "无法搜索 QQ 音乐中的“%{query}”"
+    zh-TW: "無法在 QQ 音樂中搜尋「%{query}」"
+  mobile_request_failed:
+    en: "QQ Music mobile search request failed"
+    zh-CN: "QQ 音乐移动端搜索请求失败"
+    zh-TW: "QQ 音樂行動版搜尋請求失敗"
+  mobile_rejected:
+    en: "QQ Music mobile search request was rejected"
+    zh-CN: "QQ 音乐移动端搜索请求被拒绝"
+    zh-TW: "QQ 音樂行動版搜尋請求遭拒絕"
+  mobile_invalid_json:
+    en: "QQ Music mobile search response is not valid JSON"
+    zh-CN: "QQ 音乐移动端搜索响应不是有效 JSON"
+    zh-TW: "QQ 音樂行動版搜尋回應不是有效的 JSON"
+  mobile_error_code:
+    en: "QQ Music mobile search returned error code %{code}"
+    zh-CN: "QQ 音乐移动端搜索返回错误码 %{code}"
+    zh-TW: "QQ 音樂行動版搜尋傳回錯誤碼 %{code}"
+  mobile_missing_req:
+    en: "QQ Music mobile search response is missing req_0"
+    zh-CN: "QQ 音乐移动端搜索响应缺少 req_0"
+    zh-TW: "QQ 音樂行動版搜尋回應缺少 req_0"
+  mobile_missing_data:
+    en: "QQ Music mobile search response is missing data"
+    zh-CN: "QQ 音乐移动端搜索响应缺少 data"
+    zh-TW: "QQ 音樂行動版搜尋回應缺少 data"
+  missing_item_song:
+    en: "Search result is missing item_song"
+    zh-CN: "搜索结果缺少 item_song"
+    zh-TW: "搜尋結果缺少 item_song"
+  missing_list:
+    en: "Search result is missing %{category}.list"
+    zh-CN: "搜索结果缺少 %{category}.list"
+    zh-TW: "搜尋結果缺少 %{category}.list"
+  artist_missing_mid:
+    en: "Artist is missing mid"
+    zh-CN: "歌手缺少 mid"
+    zh-TW: "歌手缺少 mid"
+  artist_missing_name:
+    en: "Artist is missing a name"
+    zh-CN: "歌手缺少名称"
+    zh-TW: "歌手缺少名稱"
+  album_missing_mid:
+    en: "Album is missing mid"
+    zh-CN: "专辑缺少 mid"
+    zh-TW: "專輯缺少 mid"
+  album_missing_title:
+    en: "Album is missing a title"
+    zh-CN: "专辑缺少标题"
+    zh-TW: "專輯缺少標題"
+  missing_album_list:
+    en: "Artist album list is missing albumList"
+    zh-CN: "歌手专辑列表缺少 albumList"
+    zh-TW: "歌手專輯清單缺少 albumList"
+  playlist_missing_id:
+    en: "Playlist is missing dissid"
+    zh-CN: "歌单缺少 dissid"
+    zh-TW: "歌單缺少 dissid"
+  playlist_missing_title:
+    en: "Playlist is missing a title"
+    zh-CN: "歌单缺少标题"
+    zh-TW: "歌單缺少標題"
+qq:
+  profile_timeout:
+    en: "Timed out reading the QQ Music profile. Please try again later."
+    zh-CN: "读取 QQ 音乐用户资料超时，请稍后重试"
+    zh-TW: "讀取 QQ 音樂使用者資料逾時，請稍後重試"
+  auth_incomplete:
+    en: "QQ Music authorization did not complete. Detect accounts again and retry."
+    zh-CN: "QQ 音乐授权未完成，请重新检测账号后重试"
+    zh-TW: "QQ 音樂授權未完成，請重新偵測帳號後重試"
+  invalid_music_auth_url:
+    en: "QQ returned an invalid music authorization URL"
+    zh-CN: "QQ 返回了无效的音乐授权地址"
+    zh-TW: "QQ 傳回了無效的音樂授權網址"
+  missing_auth_code:
+    en: "QQ did not return a music authorization code"
+    zh-CN: "QQ 未返回音乐授权码"
+    zh-TW: "QQ 未傳回音樂授權碼"
+  exchange_failed:
+    en: "Failed to exchange QQ Music credentials"
+    zh-CN: "QQ 音乐凭据兑换失败"
+    zh-TW: "QQ 音樂憑證兌換失敗"
+  missing_session_cookie:
+    en: "QQ did not return an authorization session cookie"
+    zh-CN: "QQ 未返回授权会话 Cookie"
+    zh-TW: "QQ 未傳回授權工作階段 Cookie"
+  session_missing:
+    en: "The QQ authorization session is missing %{name}. Detect accounts again and retry."
+    zh-CN: "QQ 授权会话缺少 %{name}，请重新检测账号后重试"
+    zh-TW: "QQ 授權工作階段缺少 %{name}，請重新偵測帳號後重試"
+  missing_qr_redirect:
+    en: "QQ did not return a QR authorization URL"
+    zh-CN: "QQ 未返回扫码授权地址"
+    zh-TW: "QQ 未傳回掃碼授權網址"
+  canceled:
+    en: "QQ sign-in was canceled"
+    zh-CN: "已取消 QQ 登录"
+    zh-TW: "已取消 QQ 登入"
+  unknown_status:
+    en: "QQ QR login returned an unknown status: %{status}"
+    zh-CN: "QQ 扫码返回未知状态：%{status}"
+    zh-TW: "QQ 掃碼傳回未知狀態：%{status}"
+  invalid_qr_response:
+    en: "Invalid QQ QR login response format"
+    zh-CN: "QQ 扫码响应格式无效"
+    zh-TW: "QQ 掃碼回應格式無效"
+  missing_status:
+    en: "QQ QR login response is missing the status code"
+    zh-CN: "QQ 扫码响应缺少状态码"
+    zh-TW: "QQ 掃碼回應缺少狀態碼"
+  invalid_auth_url:
+    en: "QQ returned an invalid authorization URL"
+    zh-CN: "QQ 返回了无效的授权地址"
+    zh-TW: "QQ 傳回了無效的授權網址"
+quick:
+  service_missing:
+    en: "QQ quick sign-in service not found. Start and sign in to Linux QQ, then try again."
+    zh-CN: "未检测到 QQ 快捷登录服务，请先启动并登录 Linux QQ 后重试"
+    zh-TW: "未偵測到 QQ 快速登入服務，請先啟動並登入 Linux QQ 後重試"
+  invalid_account:
+    en: "Invalid QQ account format"
+    zh-CN: "QQ 账号格式无效"
+    zh-TW: "QQ 帳號格式無效"
+  invalid_nickname:
+    en: "Invalid QQ account nickname format"
+    zh-CN: "QQ 账号昵称格式无效"
+    zh-TW: "QQ 帳號暱稱格式無效"
+  select_account:
+    en: "Select a detected QQ account"
+    zh-CN: "请选择检测到的 QQ 账号"
+    zh-TW: "請選擇偵測到的 QQ 帳號"
+  invalid_auth_account:
+    en: "Invalid QQ authorized account format"
+    zh-CN: "QQ 授权账号格式无效"
+    zh-TW: "QQ 授權帳號格式無效"
+  account_mismatch:
+    en: "The account QQ authorized does not match the selected account"
+    zh-CN: "QQ 返回的授权账号与所选账号不一致"
+    zh-TW: "QQ 傳回的授權帳號與所選帳號不一致"
+  invalid_ticket_index:
+    en: "Invalid QQ authorization ticket index"
+    zh-CN: "QQ 授权票据索引无效"
+    zh-TW: "QQ 授權票據索引無效"
+  invalid_service_response:
+    en: "Invalid QQ service response format"
+    zh-CN: "QQ 服务响应格式无效"
+    zh-TW: "QQ 服務回應格式無效"
+  parse_service_failed:
+    en: "Failed to parse the QQ service response"
+    zh-CN: "无法解析 QQ 服务响应"
+    zh-TW: "無法解析 QQ 服務回應"
+  invalid_auth_response:
+    en: "Invalid QQ quick authorization response format"
+    zh-CN: "QQ 快捷授权响应格式无效"
+    zh-TW: "QQ 快速授權回應格式無效"
+  auth_failed:
+    en: "QQ quick authorization failed (error code %{status}). Detect accounts again or use QR sign-in."
+    zh-CN: "QQ 快捷授权失败（错误码 %{status}），请重新检测账号或使用扫码登录"
+    zh-TW: "QQ 快速授權失敗（錯誤碼 %{status}），請重新偵測帳號或使用掃碼登入"
+  missing_redirect:
+    en: "QQ did not return a quick authorization URL"
+    zh-CN: "QQ 未返回快捷授权地址"
+    zh-TW: "QQ 未傳回快速授權網址"
+wechat:
+  missing_qr_id:
+    en: "The WeChat sign-in page is missing the QR code ID"
+    zh-CN: "微信登录页面缺少二维码标识"
+    zh-TW: "微信登入頁面缺少 QR 碼識別碼"
+  invalid_qr_id:
+    en: "Invalid WeChat QR code ID format"
+    zh-CN: "微信二维码标识格式无效"
+    zh-TW: "微信 QR 碼識別碼格式無效"
+  canceled:
+    en: "WeChat sign-in was canceled"
+    zh-CN: "已取消微信登录"
+    zh-TW: "已取消微信登入"
+  missing_code:
+    en: "WeChat did not return an authorization code after confirmation"
+    zh-CN: "微信确认登录后未返回授权码"
+    zh-TW: "微信確認登入後未傳回授權碼"
+  unknown_status:
+    en: "WeChat QR login returned an unknown status: %{status}"
+    zh-CN: "微信扫码返回未知状态：%{status}"
+    zh-TW: "微信掃碼傳回未知狀態：%{status}"
+  missing_status:
+    en: "WeChat QR login response is missing the status code"
+    zh-CN: "微信扫码响应缺少状态码"
+    zh-TW: "微信掃碼回應缺少狀態碼"
+  missing_code_field:
+    en: "WeChat QR login response is missing the authorization code field"
+    zh-CN: "微信扫码响应缺少授权码字段"
+    zh-TW: "微信掃碼回應缺少授權碼欄位"
+  invalid_status:
+    en: "Invalid WeChat QR login status code"
+    zh-CN: "微信扫码状态码无效"
+    zh-TW: "微信掃碼狀態碼無效"
+model:
+  liked_title:
+    en: "Liked Songs"
+    zh-CN: "已点赞的歌曲"
+    zh-TW: "按讚的歌曲"
+  liked_description:
+    en: "Songs you saved on QQ Music"
+    zh-CN: "QQ 音乐中已收藏的歌曲"
+    zh-TW: "QQ 音樂中已收藏的歌曲"
+  qq_music:
+    en: "QQ Music"
+    zh-CN: "QQ 音乐"
+    zh-TW: "QQ 音樂"
+  artist:
+    en: "Artist"
+    zh-CN: "歌手"
+    zh-TW: "歌手"
+quality:
+  standard:
+    en: "Standard"
+    zh-CN: "标准品质"
+    zh-TW: "標準品質"
+  high:
+    en: "HQ High Quality"
+    zh-CN: "HQ 高品质"
+    zh-TW: "HQ 高品質"
+  lossless:
+    en: "SQ Lossless"
+    zh-CN: "SQ 无损品质"
+    zh-TW: "SQ 無損品質"
+  hi_res:
+    en: "Hi-Res Lossless"
+    zh-CN: "Hi-Res 无损品质"
+    zh-TW: "Hi-Res 無損品質"
+  atmos_stereo:
+    en: "Premium Quality"
+    zh-CN: "臻品音质"
+    zh-TW: "臻品音質"
+  atmos_surround:
+    en: "Premium Spatial Audio"
+    zh-CN: "臻品全景声"
+    zh-TW: "臻品全景聲"
+  master:
+    en: "Premium Master"
+    zh-CN: "臻品母带"
+    zh-TW: "臻品母帶"
+  standard_badge:
+    en: "Standard"
+    zh-CN: "标准"
+    zh-TW: "標準"

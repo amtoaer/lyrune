@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 /// 歌词结果。
@@ -64,9 +66,9 @@ impl UserPlaylist {
     pub fn liked() -> Self {
         Self {
             id: UserPlaylistId::Liked,
-            title: "已点赞的歌曲".to_owned(),
+            title: t!("model.liked_title").into_owned(),
             cover_url: None,
-            description: "QQ 音乐中已收藏的歌曲".to_owned(),
+            description: t!("model.liked_description").into_owned(),
             owner: String::new(),
             owner_avatar_url: None,
             track_count: 0,
@@ -128,7 +130,7 @@ impl Chart {
             title: self.title.clone(),
             cover_url: Some(self.front_pic_url.clone()),
             description: self.update_tips.clone(),
-            owner: "QQ 音乐".to_owned(),
+            owner: t!("model.qq_music").into_owned(),
             owner_avatar_url: None,
             track_count: self.total_num,
         }
@@ -156,7 +158,7 @@ impl SearchArtist {
             title: self.name,
             cover_url: self.cover_url,
             description: String::new(),
-            owner: "歌手".to_owned(),
+            owner: t!("model.artist").into_owned(),
             owner_avatar_url: None,
             track_count: 0,
         }
@@ -255,27 +257,27 @@ impl Quality {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Standard => "标准品质",
-            Self::High => "HQ 高品质",
-            Self::Lossless => "SQ 无损品质",
-            Self::HiRes => "Hi-Res 无损品质",
-            Self::AtmosStereo => "臻品音质",
-            Self::AtmosSurround => "臻品全景声",
-            Self::Master => "臻品母带",
+            Self::Standard => t!("quality.standard"),
+            Self::High => t!("quality.high"),
+            Self::Lossless => t!("quality.lossless"),
+            Self::HiRes => t!("quality.hi_res"),
+            Self::AtmosStereo => t!("quality.atmos_stereo"),
+            Self::AtmosSurround => t!("quality.atmos_surround"),
+            Self::Master => t!("quality.master"),
         }
     }
 
-    pub fn badge_label(self) -> &'static str {
+    pub fn badge_label(self) -> Cow<'static, str> {
         match self {
-            Self::Standard => "标准",
-            Self::High => "HQ",
-            Self::Lossless => "SQ",
-            Self::HiRes => "Hi-Res",
-            Self::AtmosStereo => "臻品音质",
-            Self::AtmosSurround => "臻品全景声",
-            Self::Master => "臻品母带",
+            Self::Standard => t!("quality.standard_badge"),
+            Self::High => Cow::Borrowed("HQ"),
+            Self::Lossless => Cow::Borrowed("SQ"),
+            Self::HiRes => Cow::Borrowed("Hi-Res"),
+            Self::AtmosStereo => t!("quality.atmos_stereo"),
+            Self::AtmosSurround => t!("quality.atmos_surround"),
+            Self::Master => t!("quality.master"),
         }
     }
 
@@ -348,13 +350,17 @@ mod tests {
     #[test]
     fn quality_uses_distinct_menu_and_player_labels() {
         let expected = [
-            (Quality::Standard, "标准品质", "标准"),
-            (Quality::High, "HQ 高品质", "HQ"),
-            (Quality::Lossless, "SQ 无损品质", "SQ"),
-            (Quality::HiRes, "Hi-Res 无损品质", "Hi-Res"),
-            (Quality::AtmosStereo, "臻品音质", "臻品音质"),
-            (Quality::AtmosSurround, "臻品全景声", "臻品全景声"),
-            (Quality::Master, "臻品母带", "臻品母带"),
+            (Quality::Standard, "Standard", "Standard"),
+            (Quality::High, "HQ High Quality", "HQ"),
+            (Quality::Lossless, "SQ Lossless", "SQ"),
+            (Quality::HiRes, "Hi-Res Lossless", "Hi-Res"),
+            (Quality::AtmosStereo, "Premium Quality", "Premium Quality"),
+            (
+                Quality::AtmosSurround,
+                "Premium Spatial Audio",
+                "Premium Spatial Audio",
+            ),
+            (Quality::Master, "Premium Master", "Premium Master"),
         ];
 
         for (quality, menu_label, player_label) in expected {

@@ -1294,12 +1294,14 @@ impl LyricsView {
 
         let lyrics = match &self.input.content {
             LyricsContent::Ready(lyrics) => lyrics.clone(),
-            LyricsContent::Loading => return message("正在加载歌词…", None),
-            LyricsContent::Error(error) => return message("歌词加载失败", Some(error.clone())),
-            LyricsContent::Unloaded => return message("歌词暂未加载", None),
+            LyricsContent::Loading => return message(&t!("lyrics.loading"), None),
+            LyricsContent::Error(error) => {
+                return message(&t!("lyrics.load_failed"), Some(error.clone()));
+            }
+            LyricsContent::Unloaded => return message(&t!("lyrics.unloaded"), None),
         };
         if lyrics.lines.is_empty() {
-            return message("暂无歌词", None);
+            return message(&t!("lyrics.empty"), None);
         }
 
         let lyric_font = self.input.font.clone();

@@ -1,0 +1,1277 @@
+_version: 2
+common:
+  client_unavailable:
+    en: "QQ Music client is unavailable"
+    zh-CN: "QQ 音乐客户端不可用"
+    zh-TW: "QQ 音樂用戶端無法使用"
+  sign_in_first:
+    en: "Please sign in to QQ Music first"
+    zh-CN: "请先登录 QQ 音乐"
+    zh-TW: "請先登入 QQ 音樂"
+  reload:
+    en: "Reload"
+    zh-CN: "重新加载"
+    zh-TW: "重新載入"
+  retry:
+    en: "Retry"
+    zh-CN: "重试"
+    zh-TW: "重試"
+  play_all:
+    en: "Play All"
+    zh-CN: "播放全部"
+    zh-TW: "全部播放"
+  artist:
+    en: "Artist"
+    zh-CN: "歌手"
+    zh-TW: "歌手"
+  album:
+    en: "Album"
+    zh-CN: "专辑"
+    zh-TW: "專輯"
+  albums:
+    en: "Albums"
+    zh-CN: "专辑"
+    zh-TW: "專輯"
+  songs:
+    en: "Songs"
+    zh-CN: "歌曲"
+    zh-TW: "歌曲"
+  playlist:
+    en: "Playlist"
+    zh-CN: "歌单"
+    zh-TW: "歌單"
+  charts:
+    en: "Charts"
+    zh-CN: "排行榜"
+    zh-TW: "排行榜"
+  track_count:
+    en: "%{count} songs"
+    zh-CN: "%{count} 首歌曲"
+    zh-TW: "%{count} 首歌曲"
+  default_user:
+    en: "QQ Music User"
+    zh-CN: "QQ 音乐用户"
+    zh-TW: "QQ 音樂使用者"
+startup:
+  audio_device_failed:
+    en: "Failed to initialize the audio device: %{error}. You can still browse QQ Music playlists."
+    zh-CN: "音频设备初始化失败：%{error}；仍可浏览 QQ 音乐歌单"
+    zh-TW: "音訊裝置初始化失敗：%{error}；仍可瀏覽 QQ 音樂歌單"
+  audio_cache_failed:
+    en: "Failed to initialize the audio cache: %{error}"
+    zh-CN: "音频缓存初始化失败：%{error}"
+    zh-TW: "音訊快取初始化失敗：%{error}"
+  cdn_cache_failed:
+    en: "Failed to read the CDN cache: %{error}"
+    zh-CN: "CDN 缓存读取失败：%{error}"
+    zh-TW: "CDN 快取讀取失敗：%{error}"
+  client_failed:
+    en: "Failed to initialize the QQ Music client: %{error}"
+    zh-CN: "QQ 音乐客户端初始化失败：%{error}"
+    zh-TW: "QQ 音樂用戶端初始化失敗：%{error}"
+update:
+  latest:
+    en: "You're on the latest version"
+    zh-CN: "当前已是最新版本"
+    zh-TW: "目前已是最新版本"
+  check_failed:
+    en: "Failed to check for updates: %{error}"
+    zh-CN: "检查更新失败：%{error}"
+    zh-TW: "檢查更新失敗：%{error}"
+  available:
+    en: "Lyrune v%{version} is available"
+    zh-CN: "发现 Lyrune 新版本 v%{version}"
+    zh-TW: "發現 Lyrune 新版本 v%{version}"
+  open:
+    en: "Update"
+    zh-CN: "前往更新"
+    zh-TW: "前往更新"
+account:
+  reading_saved:
+    en: "Reading saved sign-in status…"
+    zh-CN: "正在读取已保存的登录状态…"
+    zh-TW: "正在讀取已儲存的登入狀態…"
+  load_task_failed:
+    en: "The credential loading task exited unexpectedly"
+    zh-CN: "读取凭据任务异常退出"
+    zh-TW: "讀取憑證工作異常結束"
+  restore_failed:
+    en: "Failed to restore sign-in: %{error}. Loading the sign-in QR code…"
+    zh-CN: "无法恢复登录：%{error}；正在加载登录二维码…"
+    zh-TW: "無法恢復登入：%{error}；正在載入登入 QR 碼…"
+  detecting:
+    en: "Detecting accounts signed in on this device…"
+    zh-CN: "正在检测本机已登录账号…"
+    zh-TW: "正在偵測本機已登入的帳號…"
+  qr_task_failed:
+    en: "The sign-in QR code task exited unexpectedly"
+    zh-CN: "生成登录二维码任务异常退出"
+    zh-TW: "產生登入 QR 碼工作異常結束"
+  authorizing:
+    en: "Authorizing QQ Music sign-in…"
+    zh-CN: "正在授权登录 QQ 音乐…"
+    zh-TW: "正在授權登入 QQ 音樂…"
+  scanned:
+    en: "Scanned. Confirm the sign-in on your phone."
+    zh-CN: "已扫码，请在手机上确认登录"
+    zh-TW: "已掃碼，請在手機上確認登入"
+  quick_failed:
+    en: "Sign-in failed. Retry or detect accounts again."
+    zh-CN: "登录失败，请重试或重新检测账号"
+    zh-TW: "登入失敗，請重試或重新偵測帳號"
+  qr_failed:
+    en: "QR sign-in failed. Click the QR code area to retry."
+    zh-CN: "扫码登录失败，点击二维码区域重试"
+    zh-TW: "掃碼登入失敗，點擊 QR 碼區域重試"
+  login_failed:
+    en: "Sign-in failed: %{error}"
+    zh-CN: "登录失败：%{error}"
+    zh-TW: "登入失敗：%{error}"
+  save_task_failed:
+    en: "The credential saving task exited unexpectedly"
+    zh-CN: "保存凭据任务异常退出"
+    zh-TW: "儲存憑證工作異常結束"
+  save_failed:
+    en: "Signed in, but the credentials could not be saved to the system keychain: %{error}"
+    zh-CN: "登录成功，但凭据未能保存到系统钥匙串：%{error}"
+    zh-TW: "登入成功，但憑證未能儲存到系統鑰匙圈：%{error}"
+  validate_timeout:
+    en: "QQ Music credential validation took longer than 30 seconds"
+    zh-CN: "QQ 音乐登录凭据验证等待超过 30 秒"
+    zh-TW: "QQ 音樂登入憑證驗證等待超過 30 秒"
+  validate_failed:
+    en: "Unable to validate QQ Music credentials right now: %{error}"
+    zh-CN: "暂时无法验证 QQ 音乐登录凭据：%{error}"
+    zh-TW: "暫時無法驗證 QQ 音樂登入憑證：%{error}"
+  credential_expired:
+    en: "QQ Music credentials have expired. Please sign in again."
+    zh-CN: "QQ 音乐登录凭据已失效，请重新登录"
+    zh-TW: "QQ 音樂登入憑證已失效，請重新登入"
+  local_accounts:
+    en: "Accounts on this device"
+    zh-CN: "本机账号"
+    zh-TW: "本機帳號"
+  redetect:
+    en: "Detect again"
+    zh-CN: "重新检测"
+    zh-TW: "重新偵測"
+  sign_in:
+    en: "Sign In"
+    zh-CN: "登录"
+    zh-TW: "登入"
+  use_qq_qr:
+    en: "Scan with QQ"
+    zh-CN: "使用 QQ 扫码"
+    zh-TW: "使用 QQ 掃碼"
+  restoring:
+    en: "Restoring sign-in…"
+    zh-CN: "正在恢复登录…"
+    zh-TW: "正在恢復登入…"
+  generating_qr:
+    en: "Generating QR code…"
+    zh-CN: "正在生成二维码…"
+    zh-TW: "正在產生 QR 碼…"
+  click_to_retry:
+    en: "Click to retry sign-in"
+    zh-CN: "点击重试登录"
+    zh-TW: "點擊重試登入"
+  scan_music_app:
+    en: "Scan with the QQ Music app on your phone"
+    zh-CN: "使用手机 QQ 音乐扫码"
+    zh-TW: "使用手機 QQ 音樂掃碼"
+  scan_qq:
+    en: "Scan with QQ on your phone"
+    zh-CN: "使用手机 QQ 扫码"
+    zh-TW: "使用手機 QQ 掃碼"
+  scan_wechat:
+    en: "Scan with WeChat on your phone"
+    zh-CN: "使用手机微信扫码"
+    zh-TW: "使用手機微信掃碼"
+  detect_local:
+    en: "Detect accounts on this device"
+    zh-CN: "检测本机已登录账号"
+    zh-TW: "偵測本機已登入的帳號"
+  method_music_app:
+    en: "QQ Music"
+    zh-CN: "QQ 音乐登录"
+    zh-TW: "QQ 音樂登入"
+  method_qq:
+    en: "QQ"
+    zh-CN: "QQ 登录"
+    zh-TW: "QQ 登入"
+  method_wechat:
+    en: "WeChat"
+    zh-CN: "微信登录"
+    zh-TW: "微信登入"
+  title:
+    en: "Sign in to Lyrune"
+    zh-CN: "登录 Lyrune"
+    zh-TW: "登入 Lyrune"
+  with_music_app:
+    en: "Sign in with QQ Music"
+    zh-CN: "使用 QQ 音乐登录"
+    zh-TW: "使用 QQ 音樂登入"
+  with_qq:
+    en: "Sign in with QQ"
+    zh-CN: "使用 QQ 登录"
+    zh-TW: "使用 QQ 登入"
+  with_wechat:
+    en: "Sign in with WeChat"
+    zh-CN: "使用微信登录"
+    zh-TW: "使用微信登入"
+  qr_read_failed:
+    en: "Failed to read the sign-in QR code image"
+    zh-CN: "无法读取登录二维码图像"
+    zh-TW: "無法讀取登入 QR 碼圖片"
+  qr_count:
+    en: "The sign-in image should contain one QR code, but %{count} were found"
+    zh-CN: "登录图像应包含一个二维码，实际检测到 %{count} 个"
+    zh-TW: "登入圖片應包含一個 QR 碼，實際偵測到 %{count} 個"
+  qr_decode_failed:
+    en: "Failed to decode the sign-in QR code"
+    zh-CN: "无法解码登录二维码"
+    zh-TW: "無法解碼登入 QR 碼"
+  qr_regenerate_failed:
+    en: "Failed to regenerate the sign-in QR code"
+    zh-CN: "无法重新生成登录二维码"
+    zh-TW: "無法重新產生登入 QR 碼"
+  qr_encode_failed:
+    en: "Failed to encode the sign-in QR code image"
+    zh-CN: "无法编码登录二维码图像"
+    zh-TW: "無法編碼登入 QR 碼圖片"
+credentials:
+  connect_failed:
+    en: "Failed to connect to the system keychain"
+    zh-CN: "无法连接系统钥匙串"
+    zh-TW: "無法連線至系統鑰匙圈"
+  read_failed:
+    en: "Failed to read the system keychain"
+    zh-CN: "无法读取系统钥匙串"
+    zh-TW: "無法讀取系統鑰匙圈"
+  invalid:
+    en: "The QQ Music credentials in the system keychain are invalid"
+    zh-CN: "系统钥匙串中的 QQ 音乐凭据格式无效"
+    zh-TW: "系統鑰匙圈中的 QQ 音樂憑證格式無效"
+  serialize_failed:
+    en: "Failed to serialize QQ Music credentials"
+    zh-CN: "无法序列化 QQ 音乐凭据"
+    zh-TW: "無法序列化 QQ 音樂憑證"
+  write_failed:
+    en: "Failed to write to the system keychain"
+    zh-CN: "无法写入系统钥匙串"
+    zh-TW: "無法寫入系統鑰匙圈"
+  delete_failed:
+    en: "Failed to delete the credentials from the system keychain"
+    zh-CN: "无法删除系统钥匙串中的凭据"
+    zh-TW: "無法刪除系統鑰匙圈中的憑證"
+artist:
+  songs_and_albums:
+    en: "Songs and albums"
+    zh-CN: "歌曲与专辑"
+    zh-TW: "歌曲與專輯"
+  loading_songs:
+    en: "Loading songs…"
+    zh-CN: "正在加载歌曲…"
+    zh-TW: "正在載入歌曲…"
+  no_songs:
+    en: "No songs"
+    zh-CN: "暂无歌曲"
+    zh-TW: "暫無歌曲"
+  loading_albums:
+    en: "Loading albums…"
+    zh-CN: "正在加载专辑…"
+    zh-TW: "正在載入專輯…"
+  no_albums:
+    en: "No albums"
+    zh-CN: "暂无专辑"
+    zh-TW: "暫無專輯"
+  view_all_songs:
+    en: "View all songs"
+    zh-CN: "查看全部歌曲"
+    zh-TW: "查看全部歌曲"
+  view_all_albums:
+    en: "View all albums"
+    zh-CN: "查看全部专辑"
+    zh-TW: "查看全部專輯"
+  owned_kind:
+    en: "· %{kind}"
+    zh-CN: "的%{kind}"
+    zh-TW: "的%{kind}"
+  songs_failed:
+    en: "Failed to load the artist's songs: %{error}"
+    zh-CN: "加载歌手歌曲失败：%{error}"
+    zh-TW: "載入歌手歌曲失敗：%{error}"
+  albums_failed:
+    en: "Failed to load the artist's albums: %{error}"
+    zh-CN: "加载歌手专辑失败：%{error}"
+    zh-TW: "載入歌手專輯失敗：%{error}"
+charts:
+  request_timeout:
+    en: "QQ Music charts request took longer than 30 seconds"
+    zh-CN: "QQ 音乐排行榜请求等待超过 30 秒"
+    zh-TW: "QQ 音樂排行榜請求等待超過 30 秒"
+  task_failed:
+    en: "The charts loading task exited unexpectedly"
+    zh-CN: "排行榜加载任务异常退出"
+    zh-TW: "排行榜載入工作異常結束"
+  load_failed:
+    en: "Failed to load charts: %{error}"
+    zh-CN: "加载排行榜失败：%{error}"
+    zh-TW: "載入排行榜失敗：%{error}"
+  loading:
+    en: "Loading charts…"
+    zh-CN: "正在加载排行榜…"
+    zh-TW: "正在載入排行榜…"
+  empty:
+    en: "No charts"
+    zh-CN: "暂无排行榜"
+    zh-TW: "暫無排行榜"
+  updated_at:
+    en: "Updated %{period}"
+    zh-CN: "更新于 %{period}"
+    zh-TW: "更新於 %{period}"
+  year_week:
+    en: "Week %{week}, %{year}"
+    zh-CN: "%{year} 年第 %{week} 周"
+    zh-TW: "%{year} 年第 %{week} 週"
+  week:
+    en: "Week %{week}"
+    zh-CN: "第 %{week} 周"
+    zh-TW: "第 %{week} 週"
+home:
+  request_timeout:
+    en: "QQ Music home request took longer than 30 seconds"
+    zh-CN: "QQ 音乐主页请求等待超过 30 秒"
+    zh-TW: "QQ 音樂首頁請求等待超過 30 秒"
+  load_failed:
+    en: "Failed to load home recommendations: %{error}"
+    zh-CN: "加载主页推荐失败：%{error}"
+    zh-TW: "載入首頁推薦失敗：%{error}"
+  for_you:
+    en: "Recommended for you"
+    zh-CN: "为你推荐"
+    zh-TW: "為你推薦"
+  daily:
+    en: "Daily Picks"
+    zh-CN: "每日推荐"
+    zh-TW: "每日推薦"
+  daily_subtitle:
+    en: "Updated for you every day"
+    zh-CN: "为你每天更新"
+    zh-TW: "每天為你更新"
+  daily_title:
+    en: "Daily 30"
+    zh-CN: "每日 30 首"
+    zh-TW: "每日 30 首"
+  radar:
+    en: "Radar"
+    zh-CN: "专属雷达"
+    zh-TW: "專屬雷達"
+  radar_subtitle:
+    en: "Personal picks that keep updating"
+    zh-CN: "不断更新的个性推荐"
+    zh-TW: "持續更新的個人化推薦"
+  guess:
+    en: "Guess You Like"
+    zh-CN: "猜你喜欢"
+    zh-TW: "猜你喜歡"
+  guess_subtitle:
+    en: "An endless personal mix"
+    zh-CN: "持续生成的个性漫游"
+    zh-TW: "持續產生的個人化漫遊"
+  smart:
+    en: "Smart Picks"
+    zh-CN: "智能推荐"
+    zh-TW: "智慧推薦"
+  charts_link:
+    en: "Charts ›"
+    zh-CN: "排行榜 ›"
+    zh-TW: "排行榜 ›"
+  today_playlists:
+    en: "Today's Playlists"
+    zh-CN: "今日歌单"
+    zh-TW: "今日歌單"
+  loading:
+    en: "Loading home recommendations…"
+    zh-CN: "正在加载主页推荐…"
+    zh-TW: "正在載入首頁推薦…"
+  empty:
+    en: "QQ Music returned no playlist recommendations to show"
+    zh-CN: "QQ 音乐暂时没有返回可显示的歌单推荐"
+    zh-TW: "QQ 音樂暫時沒有傳回可顯示的歌單推薦"
+lyrics:
+  loading:
+    en: "Loading lyrics…"
+    zh-CN: "正在加载歌词…"
+    zh-TW: "正在載入歌詞…"
+  load_failed:
+    en: "Failed to load lyrics"
+    zh-CN: "歌词加载失败"
+    zh-TW: "歌詞載入失敗"
+  unloaded:
+    en: "Lyrics not loaded yet"
+    zh-CN: "歌词暂未加载"
+    zh-TW: "歌詞尚未載入"
+  empty:
+    en: "No lyrics"
+    zh-CN: "暂无歌词"
+    zh-TW: "暫無歌詞"
+search:
+  songs:
+    en: "Songs"
+    zh-CN: "单曲"
+    zh-TW: "單曲"
+  playlists:
+    en: "Playlists"
+    zh-CN: "歌单"
+    zh-TW: "歌單"
+  albums:
+    en: "Albums"
+    zh-CN: "专辑"
+    zh-TW: "專輯"
+  artists:
+    en: "Artists"
+    zh-CN: "歌手"
+    zh-TW: "歌手"
+  failed:
+    en: "Search failed: %{error}"
+    zh-CN: "搜索失败：%{error}"
+    zh-TW: "搜尋失敗：%{error}"
+  load_more_failed:
+    en: "Failed to load more search results: %{error}"
+    zh-CN: "继续加载搜索结果失败：%{error}"
+    zh-TW: "繼續載入搜尋結果失敗：%{error}"
+  timeout:
+    en: "QQ Music search took longer than 30 seconds"
+    zh-CN: "QQ 音乐搜索等待超过 30 秒"
+    zh-TW: "QQ 音樂搜尋等待超過 30 秒"
+  searching:
+    en: "Searching…"
+    zh-CN: "正在搜索…"
+    zh-TW: "正在搜尋…"
+  retry:
+    en: "Search again"
+    zh-CN: "重新搜索"
+    zh-TW: "重新搜尋"
+  no_results:
+    en: "No results in %{category}"
+    zh-CN: "没有找到相关%{category}"
+    zh-TW: "沒有找到相關%{category}"
+  placeholder:
+    en: "What do you want to play?"
+    zh-CN: "想播放什么？"
+    zh-TW: "想播放什麼？"
+nav:
+  settings:
+    en: "Settings"
+    zh-CN: "设置"
+    zh-TW: "設定"
+  logout:
+    en: "Sign Out"
+    zh-CN: "退出登录"
+    zh-TW: "登出"
+  back:
+    en: "Back"
+    zh-CN: "返回"
+    zh-TW: "返回"
+  forward:
+    en: "Forward"
+    zh-CN: "前进"
+    zh-TW: "前進"
+  home:
+    en: "Home"
+    zh-CN: "主页"
+    zh-TW: "首頁"
+  search:
+    en: "Search"
+    zh-CN: "搜索"
+    zh-TW: "搜尋"
+  library:
+    en: "Library"
+    zh-CN: "音乐库"
+    zh-TW: "音樂庫"
+  library_subtitle:
+    en: "Your QQ Music playlists"
+    zh-CN: "你的 QQ 音乐歌单"
+    zh-TW: "你的 QQ 音樂歌單"
+playback:
+  missing_ekey:
+    en: "QQ Music encrypted audio source is missing ekey"
+    zh-CN: "QQ 音乐加密音源缺少 ekey"
+    zh-TW: "QQ 音樂加密音源缺少 ekey"
+  quality_unavailable:
+    en: "%{quality} audio for “%{title}” is unavailable"
+    zh-CN: "“%{title}”的%{quality}音源不可用"
+    zh-TW: "「%{title}」的%{quality}音源無法使用"
+  no_quality:
+    en: "QQ Music returned no quality playable by this account"
+    zh-CN: "QQ 音乐没有返回当前账号可播放的音质"
+    zh-TW: "QQ 音樂沒有傳回目前帳號可播放的音質"
+  cache_unavailable:
+    en: "Audio cache is unavailable, so the playback stream cannot be created"
+    zh-CN: "音频缓存不可用，无法创建播放流"
+    zh-TW: "音訊快取無法使用，無法建立播放串流"
+  no_output:
+    en: "No audio output device is available"
+    zh-CN: "没有可用的音频输出设备"
+    zh-TW: "沒有可用的音訊輸出裝置"
+  decode_task_failed:
+    en: "The audio decoding preparation task exited unexpectedly"
+    zh-CN: "音频解码准备任务异常退出"
+    zh-TW: "音訊解碼準備工作異常結束"
+  output_unavailable:
+    en: "Audio output device is unavailable"
+    zh-CN: "音频输出设备不可用"
+    zh-TW: "音訊輸出裝置無法使用"
+  play_failed:
+    en: "Failed to play “%{title}”: %{error}"
+    zh-CN: "播放歌曲“%{title}”失败：%{error}"
+    zh-TW: "播放歌曲「%{title}」失敗：%{error}"
+  fetch_failed:
+    en: "Failed to get “%{title}”: %{error}"
+    zh-CN: "获取歌曲“%{title}”失败：%{error}"
+    zh-TW: "取得歌曲「%{title}」失敗：%{error}"
+  decode_failed:
+    en: "Failed to decode the audio stream"
+    zh-CN: "无法解码歌曲音频流"
+    zh-TW: "無法解碼歌曲音訊串流"
+  seek_failed:
+    en: "Failed to seek to the playback position"
+    zh-CN: "无法跳转到目标播放位置"
+    zh-TW: "無法跳轉到目標播放位置"
+  open_output_failed:
+    en: "Failed to open the default audio output device"
+    zh-CN: "无法打开默认音频输出设备"
+    zh-TW: "無法開啟預設音訊輸出裝置"
+  inhibit_reason:
+    en: "Lyrune is playing music"
+    zh-CN: "Lyrune 正在播放音乐"
+    zh-TW: "Lyrune 正在播放音樂"
+player:
+  switch_quality:
+    en: "Switch quality"
+    zh-CN: "切换音质"
+    zh-TW: "切換音質"
+  available_qualities:
+    en: "Available qualities for this song"
+    zh-CN: "当前歌曲可用音质"
+    zh-TW: "目前歌曲可用音質"
+  queue:
+    en: "Play Queue"
+    zh-CN: "播放队列"
+    zh-TW: "播放佇列"
+  queue_count:
+    en: "%{count} songs"
+    zh-CN: "%{count} 首"
+    zh-TW: "%{count} 首"
+  queue_empty:
+    en: "The play queue is empty"
+    zh-CN: "播放队列为空"
+    zh-TW: "播放佇列為空"
+  not_playing:
+    en: "Not playing"
+    zh-CN: "尚未播放"
+    zh-TW: "尚未播放"
+  hint:
+    en: "Double-click a song in a playlist"
+    zh-CN: "从播放列表中双击一首歌曲"
+    zh-TW: "從播放清單中按兩下一首歌曲"
+  like:
+    en: "Like"
+    zh-CN: "喜欢"
+    zh-TW: "喜歡"
+  unlike:
+    en: "Unlike"
+    zh-CN: "取消喜欢"
+    zh-TW: "取消喜歡"
+  shuffle:
+    en: "Shuffle"
+    zh-CN: "随机播放"
+    zh-TW: "隨機播放"
+  previous:
+    en: "Previous"
+    zh-CN: "上一首"
+    zh-TW: "上一首"
+  play:
+    en: "Play"
+    zh-CN: "播放"
+    zh-TW: "播放"
+  pause:
+    en: "Pause"
+    zh-CN: "暂停"
+    zh-TW: "暫停"
+  next:
+    en: "Next"
+    zh-CN: "下一首"
+    zh-TW: "下一首"
+  mute:
+    en: "Mute"
+    zh-CN: "静音"
+    zh-TW: "靜音"
+  unmute:
+    en: "Unmute"
+    zh-CN: "取消静音"
+    zh-TW: "取消靜音"
+playlists:
+  page_timeout:
+    en: "QQ Music playlist page request took longer than 30 seconds"
+    zh-CN: "QQ 音乐歌单分页请求等待超过 30 秒"
+    zh-TW: "QQ 音樂歌單分頁請求等待超過 30 秒"
+  credential_revoked:
+    en: "QQ Music credentials have been revoked"
+    zh-CN: "QQ 音乐登录凭据已注销"
+    zh-TW: "QQ 音樂登入憑證已註銷"
+  profile_timeout:
+    en: "QQ Music profile and playlists request took longer than 30 seconds"
+    zh-CN: "QQ 音乐用户资料和歌单请求等待超过 30 秒"
+    zh-TW: "QQ 音樂使用者資料和歌單請求等待超過 30 秒"
+  profile_failed:
+    en: "Failed to load QQ Music profile: %{error}"
+    zh-CN: "加载 QQ 音乐资料失败：%{error}"
+    zh-TW: "載入 QQ 音樂資料失敗：%{error}"
+  load_failed:
+    en: "Failed to load the playlist: %{error}"
+    zh-CN: "加载歌单失败：%{error}"
+    zh-TW: "載入歌單失敗：%{error}"
+  liked_state_failed:
+    en: "Failed to read the like status of the current song: %{error}"
+    zh-CN: "读取当前歌曲的喜欢状态失败：%{error}"
+    zh-TW: "讀取目前歌曲的喜歡狀態失敗：%{error}"
+  missing_song_id:
+    en: "“%{title}” has no numeric ID, so its like status cannot be changed right now"
+    zh-CN: "歌曲“%{title}”缺少数字 ID，暂时无法修改喜欢状态"
+    zh-TW: "歌曲「%{title}」缺少數字 ID，暫時無法修改喜歡狀態"
+  like_failed:
+    en: "Failed to like the song: %{error}"
+    zh-CN: "喜欢歌曲失败：%{error}"
+    zh-TW: "喜歡歌曲失敗：%{error}"
+  unlike_failed:
+    en: "Failed to unlike the song: %{error}"
+    zh-CN: "取消喜欢失败：%{error}"
+    zh-TW: "取消喜歡失敗：%{error}"
+  select_hint:
+    en: "Select a playlist on the left"
+    zh-CN: "从左侧选择一个歌单"
+    zh-TW: "從左側選擇一個歌單"
+queue:
+  recommendation_timeout:
+    en: "QQ Music personalized recommendation request took longer than 30 seconds"
+    zh-CN: "QQ 音乐个性化推荐请求等待超过 30 秒"
+    zh-TW: "QQ 音樂個人化推薦請求等待超過 30 秒"
+  no_recommendation:
+    en: "QQ Music returned no playable recommended songs"
+    zh-CN: "QQ 音乐没有返回可播放的推荐歌曲"
+    zh-TW: "QQ 音樂沒有傳回可播放的推薦歌曲"
+  recommendation_failed:
+    en: "Failed to load personalized recommendations: %{error}"
+    zh-CN: "加载个性化推荐失败：%{error}"
+    zh-TW: "載入個人化推薦失敗：%{error}"
+  queue_timeout:
+    en: "QQ Music recommendation queue request took longer than 30 seconds"
+    zh-CN: "QQ 音乐推荐队列请求等待超过 30 秒"
+    zh-TW: "QQ 音樂推薦佇列請求等待超過 30 秒"
+  load_more_failed:
+    en: "Failed to load more recommended songs: %{error}"
+    zh-CN: "继续加载推荐歌曲失败：%{error}"
+    zh-TW: "繼續載入推薦歌曲失敗：%{error}"
+  fill_failed:
+    en: "Failed to complete the QQ Music play queue"
+    zh-CN: "无法补全 QQ 音乐播放队列"
+    zh-TW: "無法補全 QQ 音樂播放佇列"
+library:
+  qq_playlist:
+    en: "QQ Music playlist"
+    zh-CN: "QQ 音乐歌单"
+    zh-TW: "QQ 音樂歌單"
+  column_title:
+    en: "Title"
+    zh-CN: "标题"
+    zh-TW: "標題"
+  column_album:
+    en: "Album"
+    zh-CN: "专辑"
+    zh-TW: "專輯"
+  column_duration:
+    en: "Duration"
+    zh-CN: "时长"
+    zh-TW: "長度"
+  liked:
+    en: "Liked Songs"
+    zh-CN: "已点赞的歌曲"
+    zh-TW: "按讚的歌曲"
+  daily:
+    en: "Daily Picks"
+    zh-CN: "每日推荐"
+    zh-TW: "每日推薦"
+  created:
+    en: "Created playlist"
+    zh-CN: "创建的歌单"
+    zh-TW: "建立的歌單"
+  favorite:
+    en: "Saved playlist"
+    zh-CN: "收藏的歌单"
+    zh-TW: "收藏的歌單"
+  recommended:
+    en: "Recommended playlist"
+    zh-CN: "推荐歌单"
+    zh-TW: "推薦歌單"
+  search:
+    en: "Search results"
+    zh-CN: "搜索结果"
+    zh-TW: "搜尋結果"
+  recommendation:
+    en: "Personalized picks"
+    zh-CN: "个性化推荐"
+    zh-TW: "個人化推薦"
+  subtitle_count:
+    en: "%{kind} · %{count} songs"
+    zh-CN: "%{kind} · %{count} 首"
+    zh-TW: "%{kind} · %{count} 首"
+cache:
+  cdn_read_failed:
+    en: "Failed to read the CDN cache"
+    zh-CN: "无法读取 CDN 缓存"
+    zh-TW: "無法讀取 CDN 快取"
+  cdn_invalid:
+    en: "Invalid CDN cache format"
+    zh-CN: "CDN 缓存格式无效"
+    zh-TW: "CDN 快取格式無效"
+  cdn_dir_unknown:
+    en: "Unable to determine the CDN cache directory"
+    zh-CN: "无法确定 CDN 缓存目录"
+    zh-TW: "無法確定 CDN 快取目錄"
+  ekey_mismatch:
+    en: "The QQ Music encrypted cache does not match the current ekey"
+    zh-CN: "QQ 音乐加密缓存与当前 ekey 不匹配"
+    zh-TW: "QQ 音樂加密快取與目前的 ekey 不相符"
+  dir_unknown:
+    en: "Unable to determine the Lyrune audio cache directory"
+    zh-CN: "无法确定 Lyrune 音频缓存目录"
+    zh-TW: "無法確定 Lyrune 音訊快取目錄"
+  http_client_failed:
+    en: "Failed to create the audio stream HTTP client"
+    zh-CN: "无法创建音频流 HTTP 客户端"
+    zh-TW: "無法建立音訊串流 HTTP 用戶端"
+  create_dir_failed:
+    en: "Failed to create the audio cache directory"
+    zh-CN: "无法创建音频缓存目录"
+    zh-TW: "無法建立音訊快取目錄"
+  index_serialize_failed:
+    en: "Failed to serialize the song cache index"
+    zh-CN: "无法序列化歌曲缓存索引"
+    zh-TW: "無法序列化歌曲快取索引"
+  index_temp_create_failed:
+    en: "Failed to create the temporary song cache index"
+    zh-CN: "无法创建歌曲缓存临时索引"
+    zh-TW: "無法建立歌曲快取暫存索引"
+  index_temp_write_failed:
+    en: "Failed to write the temporary song cache index"
+    zh-CN: "无法写入歌曲缓存临时索引"
+    zh-TW: "無法寫入歌曲快取暫存索引"
+  index_temp_sync_failed:
+    en: "Failed to sync the temporary song cache index"
+    zh-CN: "无法同步歌曲缓存临时索引"
+    zh-TW: "無法同步歌曲快取暫存索引"
+  index_replace_failed:
+    en: "Failed to replace the song cache index"
+    zh-CN: "无法替换歌曲缓存索引"
+    zh-TW: "無法取代歌曲快取索引"
+  no_encrypted_url:
+    en: "The song has no available encrypted CDN download URL"
+    zh-CN: "歌曲没有可用的加密 CDN 下载地址"
+    zh-TW: "歌曲沒有可用的加密 CDN 下載網址"
+  encrypted_missing_length:
+    en: "QQ Music encrypted audio is missing its length"
+    zh-CN: "QQ 音乐加密音频缺少长度"
+    zh-TW: "QQ 音樂加密音訊缺少長度"
+  encrypted_cache_probe_failed:
+    en: "The QQ Music encrypted cache decryption probe exited unexpectedly"
+    zh-CN: "QQ 音乐加密缓存解密探测任务异常退出"
+    zh-TW: "QQ 音樂加密快取解密探測工作異常結束"
+  encrypted_open_failed:
+    en: "Failed to open the QQ Music encrypted stream"
+    zh-CN: "打开 QQ 音乐加密流失败"
+    zh-TW: "開啟 QQ 音樂加密串流失敗"
+  encrypted_missing_content_length:
+    en: "QQ Music encrypted stream is missing its content length"
+    zh-CN: "QQ 音乐加密流缺少内容长度"
+    zh-TW: "QQ 音樂加密串流缺少內容長度"
+  encrypted_empty:
+    en: "QQ Music returned an empty encrypted audio stream"
+    zh-CN: "QQ 音乐返回了空的加密音频流"
+    zh-TW: "QQ 音樂傳回了空的加密音訊串流"
+  encrypted_init_failed:
+    en: "Failed to initialize the QQ Music encrypted stream"
+    zh-CN: "无法初始化 QQ 音乐加密流"
+    zh-TW: "無法初始化 QQ 音樂加密串流"
+  invalid_ekey:
+    en: "Invalid QQ Music ekey"
+    zh-CN: "QQ 音乐 ekey 无效"
+    zh-TW: "QQ 音樂 ekey 無效"
+  encrypted_stream_probe_failed:
+    en: "The QQ Music encrypted stream decryption probe exited unexpectedly"
+    zh-CN: "QQ 音乐加密流解密探测任务异常退出"
+    zh-TW: "QQ 音樂加密串流解密探測工作異常結束"
+  no_url:
+    en: "The song has no available CDN download URL"
+    zh-CN: "歌曲没有可用的 CDN 下载地址"
+    zh-TW: "歌曲沒有可用的 CDN 下載網址"
+  open_task_failed:
+    en: "The song cache open task exited unexpectedly"
+    zh-CN: "歌曲缓存打开任务异常退出"
+    zh-TW: "歌曲快取開啟工作異常結束"
+  open_cached_failed:
+    en: "Failed to open the cached song"
+    zh-CN: "无法打开已缓存的歌曲"
+    zh-TW: "無法開啟已快取的歌曲"
+  empty_stream:
+    en: "QQ Music returned an empty audio stream"
+    zh-CN: "QQ 音乐返回了空音频流"
+    zh-TW: "QQ 音樂傳回了空的音訊串流"
+  stream_init_failed:
+    en: "Failed to initialize the song stream"
+    zh-CN: "无法初始化歌曲流"
+    zh-TW: "無法初始化歌曲串流"
+  partial_read_failed:
+    en: "Failed to read the partial song cache"
+    zh-CN: "无法读取部分歌曲缓存"
+    zh-TW: "無法讀取部分歌曲快取"
+  remote_check_failed:
+    en: "Failed to check the remote audio status"
+    zh-CN: "无法检查远端音频状态"
+    zh-TW: "無法檢查遠端音訊狀態"
+  remote_check_rejected:
+    en: "Remote audio status check failed"
+    zh-CN: "远端音频状态检查失败"
+    zh-TW: "遠端音訊狀態檢查失敗"
+  verify_failed:
+    en: "Failed to verify the song cache"
+    zh-CN: "无法验证歌曲缓存"
+    zh-TW: "無法驗證歌曲快取"
+  verify_rejected:
+    en: "Song cache verification request failed"
+    zh-CN: "歌曲缓存验证请求失败"
+    zh-TW: "歌曲快取驗證請求失敗"
+  verify_read_failed:
+    en: "Failed to read song cache verification data"
+    zh-CN: "读取歌曲缓存验证数据失败"
+    zh-TW: "讀取歌曲快取驗證資料失敗"
+  verify_open_failed:
+    en: "Failed to open the song cache for verification"
+    zh-CN: "无法打开歌曲缓存进行验证"
+    zh-TW: "無法開啟歌曲快取進行驗證"
+  length_mismatch:
+    en: "The song cache length does not match the record"
+    zh-CN: "歌曲缓存长度与记录不一致"
+    zh-TW: "歌曲快取長度與記錄不一致"
+  cdn_timeout:
+    en: "Timed out waiting for the song CDN response"
+    zh-CN: "等待歌曲 CDN 响应超时"
+    zh-TW: "等待歌曲 CDN 回應逾時"
+  stream_request_failed:
+    en: "Song stream request failed"
+    zh-CN: "歌曲流请求失败"
+    zh-TW: "歌曲串流請求失敗"
+  url_rejected:
+    en: "The song download URL rejected the request"
+    zh-CN: "歌曲下载地址拒绝了请求"
+    zh-TW: "歌曲下載網址拒絕了請求"
+  full_cdn_timeout:
+    en: "Timed out waiting for the full song CDN response"
+    zh-CN: "等待完整歌曲 CDN 响应超时"
+    zh-TW: "等待完整歌曲 CDN 回應逾時"
+  full_request_failed:
+    en: "Failed to request the full song stream again"
+    zh-CN: "重新请求完整歌曲流失败"
+    zh-TW: "重新請求完整歌曲串流失敗"
+  full_url_rejected:
+    en: "The song download URL rejected the full request"
+    zh-CN: "歌曲下载地址拒绝了完整请求"
+    zh-TW: "歌曲下載網址拒絕了完整請求"
+  encrypted_verify_open_failed:
+    en: "Failed to open the QQ Music encrypted cache for verification"
+    zh-CN: "无法打开 QQ 音乐加密缓存进行验证"
+    zh-TW: "無法開啟 QQ 音樂加密快取進行驗證"
+  encrypted_header_failed:
+    en: "Failed to read the QQ Music encrypted audio header"
+    zh-CN: "读取 QQ 音乐加密音频解密头失败"
+    zh-TW: "讀取 QQ 音樂加密音訊解密標頭失敗"
+  encrypted_reset_failed:
+    en: "Failed to reset the QQ Music encrypted audio stream"
+    zh-CN: "重置 QQ 音乐加密音频解密流失败"
+    zh-TW: "重設 QQ 音樂加密音訊解密串流失敗"
+  metadata_serialize_failed:
+    en: "Failed to serialize the song cache info"
+    zh-CN: "无法序列化歌曲缓存信息"
+    zh-TW: "無法序列化歌曲快取資訊"
+  metadata_save_failed:
+    en: "Failed to save the song cache info"
+    zh-CN: "无法保存歌曲缓存信息"
+    zh-TW: "無法儲存歌曲快取資訊"
+  reset_stale_failed:
+    en: "Failed to reset the stale song cache"
+    zh-CN: "无法重置过期的歌曲缓存"
+    zh-TW: "無法重設過期的歌曲快取"
+  sync_failed:
+    en: "Failed to sync the song cache"
+    zh-CN: "无法同步歌曲缓存"
+    zh-TW: "無法同步歌曲快取"
+  scan_failed:
+    en: "Failed to scan the song cache directory"
+    zh-CN: "无法扫描歌曲缓存目录"
+    zh-TW: "無法掃描歌曲快取目錄"
+  scan_entry_failed:
+    en: "Failed to read a song cache directory entry"
+    zh-CN: "无法读取歌曲缓存目录项"
+    zh-TW: "無法讀取歌曲快取目錄項目"
+  no_cdn_node:
+    en: "No audio CDN node is available"
+    zh-CN: "没有可用的音频 CDN 节点"
+    zh-TW: "沒有可用的音訊 CDN 節點"
+  range_timeout:
+    en: "Timed out waiting for the audio CDN range response"
+    zh-CN: "等待音频 CDN Range 响应超时"
+    zh-TW: "等待音訊 CDN Range 回應逾時"
+  range_failed:
+    en: "Audio range request failed: %{error}"
+    zh-CN: "音频 Range 请求失败：%{error}"
+    zh-TW: "音訊 Range 請求失敗：%{error}"
+  range_not_accepted:
+    en: "The audio server did not accept the range request (HTTP %{status})"
+    zh-CN: "音频服务器没有接受 Range 请求（HTTP %{status}）"
+    zh-TW: "音訊伺服器沒有接受 Range 請求（HTTP %{status}）"
+  range_wrong_start:
+    en: "The audio server returned the wrong range start: expected %{expected}, got %{actual}"
+    zh-CN: "音频服务器返回了错误的 Range 起点：期望 %{expected}，实际 %{actual}"
+    zh-TW: "音訊伺服器傳回了錯誤的 Range 起點：預期 %{expected}，實際 %{actual}"
+tray:
+  open:
+    en: "Open Lyrune"
+    zh-CN: "打开 Lyrune"
+    zh-TW: "開啟 Lyrune"
+  quit:
+    en: "Quit"
+    zh-CN: "退出"
+    zh-TW: "結束"
+option:
+  repeat_off:
+    en: "Repeat"
+    zh-CN: "循环"
+    zh-TW: "重複播放"
+  repeat_all:
+    en: "Repeat all"
+    zh-CN: "列表循环"
+    zh-TW: "清單循環"
+  repeat_one:
+    en: "Repeat one"
+    zh-CN: "单曲循环"
+    zh-TW: "單曲循環"
+  decoration_ssd:
+    en: "System decorations (SSD)"
+    zh-CN: "系统窗口装饰（SSD）"
+    zh-TW: "系統視窗裝飾（SSD）"
+  decoration_csd:
+    en: "Client decorations (CSD)"
+    zh-CN: "客户端窗口装饰（CSD）"
+    zh-TW: "用戶端視窗裝飾（CSD）"
+  light:
+    en: "Light"
+    zh-CN: "亮色"
+    zh-TW: "淺色"
+  dark:
+    en: "Dark"
+    zh-CN: "暗色"
+    zh-TW: "深色"
+  system:
+    en: "System"
+    zh-CN: "系统"
+    zh-TW: "系統"
+  color:
+    en: "Color"
+    zh-CN: "彩色"
+    zh-TW: "彩色"
+  default_frame_rate:
+    en: "Default"
+    zh-CN: "默认"
+    zh-TW: "預設"
+  home_button:
+    en: "Home button"
+    zh-CN: "主页按钮"
+    zh-TW: "首頁按鈕"
+  home_logo:
+    en: "Top-left logo"
+    zh-CN: "左上角 Logo"
+    zh-TW: "左上角 Logo"
+settings:
+  title:
+    en: "Settings"
+    zh-CN: "设置"
+    zh-TW: "設定"
+  tab_appearance:
+    en: "Appearance"
+    zh-CN: "外观"
+    zh-TW: "外觀"
+  tab_playback:
+    en: "Playback"
+    zh-CN: "播放"
+    zh-TW: "播放"
+  tab_lyrics:
+    en: "Lyrics"
+    zh-CN: "歌词"
+    zh-TW: "歌詞"
+  tab_performance:
+    en: "Performance"
+    zh-CN: "性能"
+    zh-TW: "效能"
+  tab_other:
+    en: "Other"
+    zh-CN: "其他"
+    zh-TW: "其他"
+  language:
+    en: "Language"
+    zh-CN: "界面语言"
+    zh-TW: "介面語言"
+  language_detail:
+    en: "Language used throughout the app; takes effect immediately"
+    zh-CN: "应用于整个界面，切换后立即生效"
+    zh-TW: "套用於整個介面，切換後立即生效"
+  home_entry:
+    en: "Home entry"
+    zh-CN: "主页入口"
+    zh-TW: "首頁入口"
+  home_entry_detail:
+    en: "With the top-left logo as the home entry, the home button is hidden"
+    zh-CN: "选择左上角 Logo 作为主页入口时，主页按钮将隐藏"
+    zh-TW: "選擇左上角 Logo 作為首頁入口時，將隱藏首頁按鈕"
+  theme_mode:
+    en: "Theme preference"
+    zh-CN: "主题偏好"
+    zh-TW: "主題偏好"
+  theme_mode_detail:
+    en: "Use a fixed light or dark theme, or follow the system appearance"
+    zh-CN: "选择固定的亮色、暗色，或跟随系统外观"
+    zh-TW: "選擇固定的淺色、深色，或跟隨系統外觀"
+  color_theme:
+    en: "Color theme"
+    zh-CN: "主题配色"
+    zh-TW: "主題配色"
+  color_theme_detail:
+    en: "Choose the themes used in light and dark mode"
+    zh-CN: "分别设置亮色和暗色模式使用的主题"
+    zh-TW: "分別設定淺色和深色模式使用的主題"
+  tray_icon:
+    en: "Tray icon"
+    zh-CN: "托盘图标"
+    zh-TW: "系統匣圖示"
+  tray_icon_detail:
+    en: "Choose how the system tray icon looks"
+    zh-CN: "选择系统托盘图标的显示样式"
+    zh-TW: "選擇系統匣圖示的顯示樣式"
+  window_decoration:
+    en: "Window decorations"
+    zh-CN: "窗口装饰"
+    zh-TW: "視窗裝飾"
+  window_decoration_detail:
+    en: "SSD lets the system draw the title bar; with CSD, Lyrune draws the window buttons and border. Takes effect immediately"
+    zh-CN: "SSD 使用系统绘制标题栏；CSD 由 Lyrune 绘制窗口按钮和边框。切换后立即生效"
+    zh-TW: "SSD 由系統繪製標題列；CSD 由 Lyrune 繪製視窗按鈕和邊框。切換後立即生效"
+  fonts:
+    en: "Fonts"
+    zh-CN: "字体"
+    zh-TW: "字型"
+  fonts_detail:
+    en: "Enter font names in priority order, separated by commas"
+    zh-CN: "按优先级填写字体名称，以逗号分隔"
+    zh-TW: "依優先順序填寫字型名稱，以逗號分隔"
+  ui_font:
+    en: "UI font"
+    zh-CN: "UI 字体"
+    zh-TW: "UI 字型"
+  ui_font_detail:
+    en: "Used across the interface"
+    zh-CN: "应用于整个界面"
+    zh-TW: "套用於整個介面"
+  monospace_font:
+    en: "Monospace font"
+    zh-CN: "等宽字体"
+    zh-TW: "等寬字型"
+  monospace_font_detail:
+    en: "Used for fixed-width text such as times"
+    zh-CN: "应用于时间等定宽文本"
+    zh-TW: "套用於時間等固定寬度文字"
+  lyric_font:
+    en: "Lyrics font"
+    zh-CN: "歌词字体"
+    zh-TW: "歌詞字型"
+  lyric_font_detail:
+    en: "Used for lyrics, translations, and ruby"
+    zh-CN: "应用于主歌词、翻译与注音"
+    zh-TW: "套用於主歌詞、翻譯與注音"
+  font_example:
+    en: "e.g. %{fonts}"
+    zh-CN: "例如：%{fonts}"
+    zh-TW: "例如：%{fonts}"
+  reset_fonts:
+    en: "Reset"
+    zh-CN: "恢复默认"
+    zh-TW: "恢復預設"
+  apply_fonts:
+    en: "Apply fonts"
+    zh-CN: "应用字体"
+    zh-TW: "套用字型"
+  audio_cache_limit:
+    en: "Song cache limit"
+    zh-CN: "歌曲缓存上限"
+    zh-TW: "歌曲快取上限"
+  audio_cache_limit_detail:
+    en: "When the limit is exceeded, the least recently played songs are removed"
+    zh-CN: "超过上限时自动清理最久未播放的歌曲"
+    zh-TW: "超過上限時自動清除最久未播放的歌曲"
+  quality:
+    en: "Preferred playback quality"
+    zh-CN: "首选播放音质"
+    zh-TW: "偏好播放音質"
+  quality_detail:
+    en: "Applies to songs loaded from now on"
+    zh-CN: "应用于后续加载的歌曲"
+    zh-TW: "套用於之後載入的歌曲"
+  lyric_text:
+    en: "Lyric text"
+    zh-CN: "歌词文字"
+    zh-TW: "歌詞文字"
+  lyric_text_detail:
+    en: "Adjust lyric size and spacing"
+    zh-CN: "调整歌词的文字大小与排列"
+    zh-TW: "調整歌詞的文字大小與排列"
+  font_scale:
+    en: "Text scale"
+    zh-CN: "字号缩放"
+    zh-TW: "字級縮放"
+  font_scale_detail:
+    en: "Scales lyrics, translations, and ruby; line height scales proportionally"
+    zh-CN: "缩放主歌词、翻译与注音的文字大小，行高随之等比例调整"
+    zh-TW: "縮放主歌詞、翻譯與注音的文字大小，行高隨之等比例調整"
+  line_spacing:
+    en: "Line spacing"
+    zh-CN: "行间距"
+    zh-TW: "行距"
+  line_spacing_detail:
+    en: "Adjust the space between lyric lines"
+    zh-CN: "调整相邻歌词之间的留白"
+    zh-TW: "調整相鄰歌詞之間的留白"
+  lyric_colors:
+    en: "Lyric colors"
+    zh-CN: "歌词配色"
+    zh-TW: "歌詞配色"
+  lyric_colors_detail:
+    en: "Match the lyrics and background to the current cover while keeping the theme style; the options below are applied in order"
+    zh-CN: "让歌词和背景呼应当前封面，同时保留主题风格；以下选项按流程执行"
+    zh-TW: "讓歌詞和背景呼應目前封面，同時保留主題風格；以下選項依流程執行"
+  background_blur:
+    en: "Background blur"
+    zh-CN: "背景模糊程度"
+    zh-TW: "背景模糊程度"
+  background_blur_detail:
+    en: "Gaussian blur radius as a share of the lyric background size; higher values show less detail"
+    zh-CN: "高斯模糊半径占歌词背景边长的比例，数值越大背景细节越少"
+    zh-TW: "高斯模糊半徑占歌詞背景邊長的比例，數值越大背景細節越少"
+  background_chroma:
+    en: "Background chroma limit"
+    zh-CN: "背景彩度上限"
+    zh-TW: "背景彩度上限"
+  background_chroma_detail:
+    en: "Overall chroma of the lyric background; lower values give paler colors, and 0 keeps only lightness"
+    zh-CN: "歌词背景的整体彩度，数值越小背景颜色越淡；设为 0 时只保留明暗"
+    zh-TW: "歌詞背景的整體彩度，數值越小背景顏色越淡；設為 0 時只保留明暗"
+  background_delta_e:
+    en: "Background color difference limit"
+    zh-CN: "背景色差上限"
+    zh-TW: "背景色差上限"
+  background_delta_e_detail:
+    en: "Maximum color difference between the lyric background and the theme background; lower values stay closer to the theme"
+    zh-CN: "歌词背景与主题背景色的色差上限，数值越小背景越贴近主题"
+    zh-TW: "歌詞背景與主題背景色的色差上限，數值越小背景越貼近主題"
+  lyric_tint:
+    en: "Lyric tint strength"
+    zh-CN: "歌词染色强度"
+    zh-TW: "歌詞染色強度"
+  lyric_tint_detail:
+    en: "How strongly the background tints the lyric text; higher values move closer to the background hue, and 0% keeps the theme text color"
+    zh-CN: "歌词背景对歌词文字的染色强度，数值越大文字越接近背景色调；设为 0% 时保留原始主题字色"
+    zh-TW: "歌詞背景對歌詞文字的染色強度，數值越大文字越接近背景色調；設為 0% 時保留原始主題字色"
+  text_contrast:
+    en: "Minimum text contrast"
+    zh-CN: "文字对比度下限"
+    zh-TW: "文字對比度下限"
+  text_contrast_detail:
+    en: "Minimum contrast between lyric text and background; the background is darkened or lightened when contrast is too low, and 0 disables adjustment"
+    zh-CN: "歌词文字和歌词背景的对比度下限，对比度不足会自动压暗或提亮背景；设为 0 时不调整"
+    zh-TW: "歌詞文字和歌詞背景的對比度下限，對比度不足會自動壓暗或提亮背景；設為 0 時不調整"
+  image_cache:
+    en: "Image memory cache"
+    zh-CN: "图片内存缓存"
+    zh-TW: "圖片記憶體快取"
+  image_cache_detail:
+    en: "Maximum number of cached images; lower values save memory, but showing more images on screen than this causes rendering issues"
+    zh-CN: "图片最大缓存数，缩小该数值可以减少内存占用，但同屏显示图片超过该数值会出现渲染问题"
+    zh-TW: "圖片最大快取數，縮小該數值可以減少記憶體用量，但同畫面顯示的圖片超過該數值會出現繪製問題"
+  image_cache_unit:
+    en: "images"
+    zh-CN: "张"
+    zh-TW: "張"
+  history_limit:
+    en: "Page history limit"
+    zh-CN: "页面历史上限"
+    zh-TW: "頁面歷史上限"
+  history_limit_detail:
+    en: "Maximum number of pages kept, including the current one; lowering it removes the oldest pages immediately"
+    zh-CN: "最多保留的页面数量（包含当前页），缩小该数值会立即清理最早的历史页面"
+    zh-TW: "最多保留的頁面數量（包含目前頁面），縮小該數值會立即清除最早的歷史頁面"
+  history_limit_unit:
+    en: "pages"
+    zh-CN: "页"
+    zh-TW: "頁"
+  frame_rate:
+    en: "Animation frame rate"
+    zh-CN: "动画帧率"
+    zh-TW: "動畫影格率"
+  frame_rate_detail:
+    en: "Default follows the display refresh rate; higher is smoother but uses more resources"
+    zh-CN: "默认表示跟随显示器刷新率；越高越流畅，也会增加资源消耗"
+    zh-TW: "預設表示跟隨顯示器更新率；越高越流暢，也會增加資源消耗"
+  highlight_frame_rate:
+    en: "Word highlight and horizontal follow"
+    zh-CN: "歌词逐字高亮与横向跟随"
+    zh-TW: "歌詞逐字醒目提示與橫向跟隨"
+  scroll_frame_rate:
+    en: "Smooth lyric scrolling"
+    zh-CN: "歌词平滑滚动"
+    zh-TW: "歌詞平滑捲動"
+  progress_frame_rate:
+    en: "Playback progress bar"
+    zh-CN: "播放进度条"
+    zh-TW: "播放進度列"
+  updates:
+    en: "Updates"
+    zh-CN: "更新"
+    zh-TW: "更新"
+  updates_detail:
+    en: "Check for new versions in the background at startup without interrupting use"
+    zh-CN: "启动时在后台检查新版本，不会影响正常使用"
+    zh-TW: "啟動時在背景檢查新版本，不會影響正常使用"
+  check_on_startup_on:
+    en: "Check for updates at startup: On"
+    zh-CN: "启动时检查更新：开启"
+    zh-TW: "啟動時檢查更新：開啟"
+  check_on_startup_off:
+    en: "Check for updates at startup: Off"
+    zh-CN: "启动时检查更新：关闭"
+    zh-TW: "啟動時檢查更新：關閉"
+  checking_updates:
+    en: "Checking for updates…"
+    zh-CN: "正在检查更新…"
+    zh-TW: "正在檢查更新…"
+  check_updates_now:
+    en: "Check for updates now"
+    zh-CN: "立即检查更新"
+    zh-TW: "立即檢查更新"

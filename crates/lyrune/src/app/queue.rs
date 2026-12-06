@@ -269,12 +269,12 @@ impl BrowserView {
         cx: &mut Context<Self>,
     ) {
         let Some(credential) = self.account.read(cx).credential.clone() else {
-            self.notify_error("请先登录 QQ 音乐", cx);
+            self.notify_error(t!("common.sign_in_first"), cx);
             cx.notify();
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.notify_error("QQ 音乐客户端不可用", cx);
+            self.notify_error(t!("common.client_unavailable"), cx);
             cx.notify();
             return;
         };
@@ -301,7 +301,7 @@ impl BrowserView {
                 }
             })
             .await
-            .context("QQ 音乐个性化推荐请求等待超过 30 秒")
+            .context(t!("queue.recommendation_timeout"))
             .and_then(|result| result)
         });
 
@@ -328,10 +328,13 @@ impl BrowserView {
                         });
                     }
                     Ok(_) => {
-                        this.notify_error("QQ 音乐没有返回可播放的推荐歌曲", cx);
+                        this.notify_error(t!("queue.no_recommendation"), cx);
                     }
                     Err(error) => {
-                        this.notify_error(format!("加载个性化推荐失败：{error:#}"), cx);
+                        this.notify_error(
+                            t!("queue.recommendation_failed", error = format!("{error:#}")),
+                            cx,
+                        );
                     }
                 }
                 cx.notify();
@@ -390,7 +393,7 @@ impl Playback {
                 }
             })
             .await
-            .context("QQ 音乐推荐队列请求等待超过 30 秒")
+            .context(t!("queue.queue_timeout"))
             .and_then(|result| result)
         });
 
@@ -426,7 +429,10 @@ impl Playback {
                     }
                     Err(error) => {
                         this.state.waiting_for_recommendation = false;
-                        this.notify_error(format!("继续加载推荐歌曲失败：{error:#}"), cx);
+                        this.notify_error(
+                            t!("queue.load_more_failed", error = format!("{error:#}")),
+                            cx,
+                        );
                     }
                 }
                 #[cfg(target_os = "linux")]
@@ -497,7 +503,7 @@ impl Playback {
                     false,
                 )
                 .await
-                .context("无法补全 QQ 音乐播放队列")?;
+                .context(t!("queue.fill_failed"))?;
                 offset = page.next_offset;
                 has_more = page.has_more;
                 let tracks = share_items(page.tracks);

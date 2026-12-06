@@ -104,7 +104,8 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            lock_resource(&resource).song_error = Some("QQ 音乐客户端不可用".to_owned());
+            lock_resource(&resource).song_error =
+                Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -156,7 +157,8 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            lock_resource(&resource).album_error = Some("QQ 音乐客户端不可用".to_owned());
+            lock_resource(&resource).album_error =
+                Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -326,7 +328,7 @@ impl BrowserView {
                                         .text_xs()
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
-                                        .child("歌手"),
+                                        .child(t!("common.artist")),
                                 ),
                             )
                             .child(
@@ -355,9 +357,9 @@ impl BrowserView {
                                     .font_medium()
                                     .text_color(theme.secondary_foreground)
                                     .child(if track_count == 0 {
-                                        "歌曲与专辑".to_owned()
+                                        t!("artist.songs_and_albums")
                                     } else {
-                                        format!("{track_count} 首歌曲")
+                                        t!("common.track_count", count = track_count)
                                     }),
                             )
                             .child(
@@ -381,7 +383,7 @@ impl BrowserView {
                                                         .primary_foreground,
                                                     px(17.),
                                                 ))
-                                                .child("播放全部"),
+                                                .child(t!("common.play_all")),
                                         )
                                         .when(!has_tracks, |button| button.bg(theme.button_primary))
                                         .disabled(!has_tracks)
@@ -433,7 +435,7 @@ impl BrowserView {
                 .gap_3()
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().with_size(px(22.)).color(theme.primary))
-                .child("正在加载歌曲…")
+                .child(t!("artist.loading_songs"))
                 .into_any_element()
         } else if let Some(error) = song_error {
             h_flex()
@@ -448,7 +450,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .label("重新加载")
+                        .label(t!("common.reload"))
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_songs(cx))),
                 )
                 .into_any_element()
@@ -460,7 +462,7 @@ impl BrowserView {
                 .h(px(72.))
                 .items_center()
                 .text_color(theme.muted_foreground)
-                .child("暂无歌曲")
+                .child(t!("artist.no_songs"))
                 .into_any_element()
         };
 
@@ -472,7 +474,7 @@ impl BrowserView {
                 .gap_3()
                 .text_color(theme.muted_foreground)
                 .child(Spinner::new().with_size(px(22.)).color(theme.primary))
-                .child("正在加载专辑…")
+                .child(t!("artist.loading_albums"))
                 .into_any_element()
         } else if let Some(error) = album_error.filter(|_| albums.is_none()) {
             h_flex()
@@ -487,7 +489,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .label("重新加载")
+                        .label(t!("common.reload"))
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_albums(false, cx))),
                 )
                 .into_any_element()
@@ -499,7 +501,7 @@ impl BrowserView {
                 .h(px(72.))
                 .items_center()
                 .text_color(theme.muted_foreground)
-                .child("暂无专辑")
+                .child(t!("artist.no_albums"))
                 .into_any_element()
         };
 
@@ -530,7 +532,7 @@ impl BrowserView {
                                                     div()
                                                         .text_size(px(24.))
                                                         .font_semibold()
-                                                        .child("歌曲"),
+                                                        .child(t!("common.songs")),
                                                 )
                                                 .child(
                                                     Button::new("view-all-artist-songs")
@@ -541,7 +543,7 @@ impl BrowserView {
                                                         .size(px(32.))
                                                         .p_0()
                                                         .mr(px(8.))
-                                                        .tooltip("查看全部歌曲")
+                                                        .tooltip(t!("artist.view_all_songs"))
                                                         .child(media_icon_hsla(
                                                             MediaIcon::Forward,
                                                             theme.foreground,
@@ -575,7 +577,7 @@ impl BrowserView {
                                                     div()
                                                         .text_size(px(24.))
                                                         .font_semibold()
-                                                        .child("专辑"),
+                                                        .child(t!("common.albums")),
                                                 )
                                                 .child(
                                                     Button::new("view-all-artist-albums")
@@ -586,7 +588,7 @@ impl BrowserView {
                                                         .size(px(32.))
                                                         .p_0()
                                                         .mr(px(8.))
-                                                        .tooltip("查看全部专辑")
+                                                        .tooltip(t!("artist.view_all_albums"))
                                                         .child(media_icon_hsla(
                                                             MediaIcon::Forward,
                                                             theme.foreground,
@@ -673,7 +675,7 @@ impl BrowserView {
                         .selected
                         .as_ref()
                         .and_then(|artist| artist.cover_url.clone()),
-                    "专辑",
+                    t!("common.albums").into(),
                     window.scale_factor(),
                     cx,
                 ),
@@ -686,7 +688,7 @@ impl BrowserView {
                         .gap_3()
                         .text_color(theme.muted_foreground)
                         .child(Spinner::new().with_size(px(24.)).color(theme.primary))
-                        .child("正在加载专辑…"),
+                        .child(t!("artist.loading_albums")),
                 )
             })
             .when(!loading && is_empty && error.is_none(), |this| {
@@ -695,7 +697,7 @@ impl BrowserView {
                         .h(px(220.))
                         .justify_center()
                         .text_color(theme.muted_foreground)
-                        .child("暂无专辑"),
+                        .child(t!("artist.no_albums")),
                 )
             })
             .when(has_results && !is_empty, |this| {
@@ -718,7 +720,7 @@ impl BrowserView {
                         .child(
                             Button::new("retry-all-artist-albums")
                                 .outline()
-                                .label("重新加载")
+                                .label(t!("common.reload"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.load_artist_albums(has_results, cx);
                                 })),
@@ -732,7 +734,7 @@ impl BrowserView {
         &self,
         name: Option<&str>,
         cover_url: Option<String>,
-        kind: &'static str,
+        kind: SharedString,
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -757,7 +759,7 @@ impl BrowserView {
                             div()
                                 .flex_shrink_0()
                                 .text_color(theme.secondary_foreground)
-                                .child(format!("的{kind}")),
+                                .child(t!("artist.owned_kind", kind = kind)),
                         ),
                 );
         } else {

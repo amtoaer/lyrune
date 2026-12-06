@@ -49,7 +49,7 @@ impl ProtocolClient {
     ) -> Result<SearchResults> {
         let query = query.trim();
         if query.is_empty() {
-            bail!("搜索关键词不能为空");
+            bail!(t!("search.empty_query"));
         }
         let (songs, artists, albums, playlists) = tokio::try_join!(
             self.search_songs(credential, query, 0, limit),
@@ -76,7 +76,7 @@ impl ProtocolClient {
         let data = self
             .mobile_search_data(credential, query, offset, limit)
             .await?;
-        parse_mobile_search_songs(&data, offset, limit).context("QQ 音乐单曲搜索结果格式发生了变化")
+        parse_mobile_search_songs(&data, offset, limit).context(t!("search.songs_changed"))
     }
 
     pub async fn search_artists(
@@ -90,7 +90,7 @@ impl ProtocolClient {
             .search_data(credential, query, 1, offset, limit)
             .await?;
         parse_search_page(&data, "singer", offset, parse_search_artist)
-            .context("QQ 音乐歌手搜索结果格式发生了变化")
+            .context(t!("search.artists_changed"))
     }
 
     pub async fn search_albums(
@@ -104,7 +104,7 @@ impl ProtocolClient {
             .search_data(credential, query, 2, offset, limit)
             .await?;
         parse_search_page(&data, "album", offset, parse_search_album)
-            .context("QQ 音乐专辑搜索结果格式发生了变化")
+            .context(t!("search.albums_changed"))
     }
 
     pub async fn search_playlists(
@@ -118,7 +118,7 @@ impl ProtocolClient {
             .search_data(credential, query, 3, offset, limit)
             .await?;
         parse_search_page(&data, "songlist", offset, parse_search_playlist)
-            .context("QQ 音乐歌单搜索结果格式发生了变化")
+            .context(t!("search.playlists_changed"))
     }
 
     pub async fn artist_albums(
@@ -143,9 +143,9 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .with_context(|| format!("无法加载歌手“{}”的专辑", artist.name))?;
+            .with_context(|| t!("search.artist_albums_failed", name = artist.name))?;
         parse_artist_album_page(&data, artist, offset, limit)
-            .context("QQ 音乐歌手专辑列表格式发生了变化")
+            .context(t!("search.artist_albums_changed"))
     }
 
     async fn search_data(
@@ -173,7 +173,7 @@ impl ProtocolClient {
             None,
         )
         .await
-        .with_context(|| format!("无法搜索 QQ 音乐中的“{}”", query.trim()))
+        .with_context(|| t!("search.failed", query = query.trim()))
     }
 
     async fn mobile_search_data(
@@ -228,35 +228,35 @@ impl ProtocolClient {
             .json(&body)
             .send()
             .await
-            .context("QQ 音乐移动端搜索请求失败")?
+            .context(t!("search.mobile_request_failed"))?
             .error_for_status()
-            .context("QQ 音乐移动端搜索请求被拒绝")?
+            .context(t!("search.mobile_rejected"))?
             .json::<Value>()
             .await
-            .context("QQ 音乐移动端搜索响应不是有效 JSON")?;
+            .context(t!("search.mobile_invalid_json"))?;
         let global_code = integer_field(&response, &["code"]).unwrap_or_default();
         if global_code != 0 {
             if is_credential_rejection_code(global_code) {
                 credential.revoke();
                 return Err(CredentialError::Rejected { code: global_code }.into());
             }
-            bail!("QQ 音乐移动端搜索返回错误码 {global_code}");
+            bail!(t!("search.mobile_error_code", code = global_code));
         }
         let request = response
             .get_mut("req_0")
-            .context("QQ 音乐移动端搜索响应缺少 req_0")?;
+            .context(t!("search.mobile_missing_req"))?;
         let request_code = integer_field(request, &["code"]).unwrap_or_default();
         if request_code != 0 {
             if is_credential_rejection_code(request_code) {
                 credential.revoke();
                 return Err(CredentialError::Rejected { code: request_code }.into());
             }
-            bail!("QQ 音乐移动端搜索返回错误码 {request_code}");
+            bail!(t!("search.mobile_error_code", code = request_code));
         }
         request
             .get_mut("data")
             .map(Value::take)
-            .context("QQ 音乐移动端搜索响应缺少 data")
+            .context(t!("search.mobile_missing_data"))
     }
 }
 
@@ -264,7 +264,7 @@ fn parse_mobile_search_songs(data: &Value, offset: u64, limit: u64) -> Result<Se
     let items = data
         .pointer("/body/item_song")
         .and_then(Value::as_array)
-        .context("搜索结果缺少 item_song")?
+        .context(t!("search.missing_item_song"))?
         .iter()
         .map(parse_mobile_search_track)
         .collect::<Result<Vec<_>>>()?;
@@ -304,7 +304,7 @@ fn parse_search_page<T>(
         .and_then(|body| body.get(category))
         .and_then(|category| category.get("list"))
         .and_then(Value::as_array)
-        .with_context(|| format!("搜索结果缺少 {category}.list"))?;
+        .with_context(|| t!("search.missing_list", category = category))?;
     let items = items.iter().map(parse).collect::<Result<Vec<_>>>()?;
     let next_offset = offset.saturating_add(items.len() as u64);
     let has_more = data
@@ -322,10 +322,10 @@ fn parse_search_page<T>(
 fn parse_search_artist(value: &Value) -> Result<SearchArtist> {
     let mid = string_field(value, &["singerMID", "singerMid", "mid"])
         .filter(|mid| !mid.trim().is_empty())
-        .context("歌手缺少 mid")?;
+        .context(t!("search.artist_missing_mid"))?;
     let name = string_field(value, &["singerName", "name"])
         .filter(|name| !name.trim().is_empty())
-        .context("歌手缺少名称")?;
+        .context(t!("search.artist_missing_name"))?;
     let cover_url = string_field(value, &["singerPic", "picUrl", "pic"])
         .filter(|url| !url.trim().is_empty())
         .map(force_https)
@@ -340,10 +340,10 @@ fn parse_search_artist(value: &Value) -> Result<SearchArtist> {
 fn parse_search_album(value: &Value) -> Result<SearchAlbum> {
     let mid = string_field(value, &["albumMID", "albumMid", "mid"])
         .filter(|mid| !mid.trim().is_empty())
-        .context("专辑缺少 mid")?;
+        .context(t!("search.album_missing_mid"))?;
     let title = string_field(value, &["albumName", "name", "title"])
         .filter(|title| !title.trim().is_empty())
-        .context("专辑缺少标题")?;
+        .context(t!("search.album_missing_title"))?;
     let cover_url = string_field(value, &["albumPic", "picUrl", "pic"])
         .filter(|url| !url.trim().is_empty())
         .map(force_https)
@@ -364,7 +364,7 @@ fn parse_artist_album_page(
     limit: u64,
 ) -> Result<SearchPage<SearchAlbum>> {
     let albums = find_array_recursively(data, &["albumList", "album_list"])
-        .context("歌手专辑列表缺少 albumList")?;
+        .context(t!("search.missing_album_list"))?;
     let items = albums
         .iter()
         .take(limit as usize)
@@ -386,10 +386,11 @@ fn parse_artist_album_page(
 }
 
 fn parse_search_playlist(value: &Value) -> Result<UserPlaylist> {
-    let diss_id = integer_field(value, &["dissid", "dissId", "id"]).context("歌单缺少 dissid")?;
+    let diss_id = integer_field(value, &["dissid", "dissId", "id"])
+        .context(t!("search.playlist_missing_id"))?;
     let title = string_field(value, &["dissname", "dissName", "title", "name"])
         .filter(|title| !title.trim().is_empty())
-        .context("歌单缺少标题")?;
+        .context(t!("search.playlist_missing_title"))?;
     Ok(UserPlaylist {
         id: UserPlaylistId::Recommended { diss_id },
         title,

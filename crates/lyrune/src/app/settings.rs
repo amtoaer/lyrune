@@ -1,5 +1,7 @@
 //! 设置页面及偏好的即时生效；序列化格式、默认值和磁盘保存由 crate::settings 管理。
 
+use std::borrow::Cow;
+
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Selectable as _, StyledExt as _,
@@ -18,12 +20,16 @@ use super::{LyruneView, home_content_width, page_horizontal_padding};
 use crate::cache::audio_cache_limit_bytes;
 use crate::design::{self, ColorTheme};
 use crate::settings::{
-    AppSettings, ColorThemeMode, FrameRate, MAX_IMAGE_CACHE_CAPACITY,
+    AppSettings, ColorThemeMode, FrameRate, HomeEntry, Language, MAX_IMAGE_CACHE_CAPACITY,
     MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_BACKGROUND_CONTRAST_LC, MAX_LYRIC_SCALE_PERCENT,
     MAX_NAVIGATION_HISTORY_LIMIT, MIN_SCALE_PERCENT, TrayIconStyle, WindowDecoration,
     default_lyric_font_families, default_monospace_font_families, default_ui_font_families,
     parse_font_families,
 };
+
+const UI_FONT_EXAMPLE: &str = "Inter, Noto Sans CJK SC";
+const MONOSPACE_FONT_EXAMPLE: &str = "JetBrains Mono, Noto Sans Mono";
+const LYRIC_FONT_EXAMPLE: &str = "LXGW WenKai, Noto Sans CJK JP";
 
 struct SettingsInputs {
     ui_font: Entity<InputState>,
@@ -44,19 +50,13 @@ struct SettingsInputs {
 impl SettingsInputs {
     fn new(settings: &AppSettings, window: &mut Window, cx: &mut App) -> Self {
         let ui_font_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.ui_font_families.join(", "))
-                .placeholder("例如：Inter, Noto Sans CJK SC")
+            InputState::new(window, cx).default_value(settings.ui_font_families.join(", "))
         });
         let monospace_font_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.monospace_font_families.join(", "))
-                .placeholder("例如：JetBrains Mono, Noto Sans Mono")
+            InputState::new(window, cx).default_value(settings.monospace_font_families.join(", "))
         });
         let lyric_font_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_font_families.join(", "))
-                .placeholder("例如：LXGW WenKai, Noto Sans CJK JP")
+            InputState::new(window, cx).default_value(settings.lyric_font_families.join(", "))
         });
         let audio_cache_limit_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -157,7 +157,7 @@ impl SettingsInputs {
                 .min(1.)
                 .max(MAX_LYRIC_BACKGROUND_BLUR_PERCENT as f64)
         });
-        Self {
+        let inputs = Self {
             ui_font: ui_font_input,
             monospace_font: monospace_font_input,
             lyric_font: lyric_font_input,
@@ -171,6 +171,20 @@ impl SettingsInputs {
             lyric_tint: lyric_tint_input,
             lyric_background_contrast_lc: lyric_background_contrast_lc_input,
             lyric_background_blur: lyric_background_blur_input,
+        };
+        inputs.refresh_placeholders(window, cx);
+        inputs
+    }
+
+    fn refresh_placeholders(&self, window: &mut Window, cx: &mut App) {
+        for (input, example) in [
+            (&self.ui_font, UI_FONT_EXAMPLE),
+            (&self.monospace_font, MONOSPACE_FONT_EXAMPLE),
+            (&self.lyric_font, LYRIC_FONT_EXAMPLE),
+        ] {
+            input.update(cx, |input, cx| {
+                input.set_placeholder(t!("settings.font_example", fonts = example), window, cx)
+            });
         }
     }
 
@@ -201,6 +215,8 @@ pub(super) enum SettingsAction {
     },
     ThemeMode(ColorThemeMode),
     TrayIcon(TrayIconStyle),
+    Language(Language),
+    HomeEntry(HomeEntry),
     CheckOnStartup(bool),
     WindowDecoration(WindowDecoration),
     Quality(Quality),
@@ -247,13 +263,13 @@ impl SettingsTab {
         Self::Other,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Appearance => "外观",
-            Self::Playback => "播放",
-            Self::Lyrics => "歌词",
-            Self::Performance => "性能",
-            Self::Other => "其他",
+            Self::Appearance => t!("settings.tab_appearance"),
+            Self::Playback => t!("settings.tab_playback"),
+            Self::Lyrics => t!("settings.tab_lyrics"),
+            Self::Performance => t!("settings.tab_performance"),
+            Self::Other => t!("settings.tab_other"),
         }
     }
 }
@@ -632,27 +648,28 @@ impl Render for SettingsPage {
         let theme = cx.theme().clone();
         let tab = self.tab;
         let settings = &self.preferences.read(cx).settings;
-        let font_field = |label: &'static str, detail: &'static str, input: &Entity<InputState>| {
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .items_baseline()
-                        .gap_2()
-                        .child(div().text_sm().font_medium().child(label))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(detail),
-                        ),
-                )
-                .child(Input::new(input).w_full().h(px(40.)).aria_label(label))
-        };
-        let number_setting = |label: &'static str,
-                              detail: &'static str,
+        let font_field =
+            |label: Cow<'static, str>, detail: Cow<'static, str>, input: &Entity<InputState>| {
+                v_flex()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_baseline()
+                            .gap_2()
+                            .child(div().text_sm().font_medium().child(label.clone()))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(detail),
+                            ),
+                    )
+                    .child(Input::new(input).w_full().h(px(40.)).aria_label(label))
+            };
+        let number_setting = |label: Cow<'static, str>,
+                              detail: Cow<'static, str>,
                               input: &Entity<InputState>,
-                              suffix: &'static str,
+                              suffix: Cow<'static, str>,
                               divided: bool,
                               grouped: bool| {
             h_flex()
@@ -695,7 +712,7 @@ impl Render for SettingsPage {
                         ),
                 )
         };
-        let setting_heading = |label: &'static str, detail: &'static str| {
+        let setting_heading = |label: Cow<'static, str>, detail: Cow<'static, str>| {
             v_flex()
                 .gap_1()
                 .child(div().font_medium().child(label))
@@ -714,7 +731,7 @@ impl Render for SettingsPage {
                 .border_1()
                 .border_color(theme.border)
         };
-        let frame_rate_setting = |label: &'static str, buttons: Vec<Button>| {
+        let frame_rate_setting = |label: Cow<'static, str>, buttons: Vec<Button>| {
             h_flex()
                 .w_full()
                 .items_center()
@@ -778,6 +795,36 @@ impl Render for SettingsPage {
             })
             .collect::<Vec<_>>();
         let check_updates_on_startup = settings.check_updates_on_startup;
+        let selected_language = settings.language;
+        let language_buttons = Language::ALL
+            .into_iter()
+            .map(|language| {
+                Button::new(language.id())
+                    .label(language.label())
+                    .ghost()
+                    .flex_1()
+                    .h(px(38.))
+                    .selected(selected_language == language)
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::Language(language))),
+                    )
+            })
+            .collect::<Vec<_>>();
+        let selected_home_entry = settings.home_entry;
+        let home_entry_buttons = HomeEntry::ALL
+            .into_iter()
+            .map(|entry| {
+                Button::new(entry.id())
+                    .label(entry.label())
+                    .ghost()
+                    .flex_1()
+                    .h(px(38.))
+                    .selected(selected_home_entry == entry)
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::HomeEntry(entry))),
+                    )
+            })
+            .collect::<Vec<_>>();
         let selected_window_decoration = settings.window_decoration;
         let window_decoration_buttons = WindowDecoration::ALL
             .into_iter()
@@ -881,7 +928,7 @@ impl Render for SettingsPage {
                                 div()
                                     .text_size(if narrow { px(22.) } else { px(24.) })
                                     .font_semibold()
-                                    .child("设置"),
+                                    .child(t!("settings.title")),
                             )
                             .child(
                                 TabBar::new("settings-tabs")
@@ -925,9 +972,18 @@ impl Render for SettingsPage {
                                 .when(tab == SettingsTab::Appearance, |this| this.child(
                                     v_flex()
                                         .gap_2()
-                                        .child(setting_heading("主题偏好", "选择固定的亮色、暗色，或跟随系统外观"))
+                                        .child(setting_heading(t!("settings.language"), t!("settings.language_detail")))
+                                        .child(h_flex().w_full().gap_1().children(language_buttons)),
+                                ))
+                                .when(tab == SettingsTab::Appearance, |this| this.child(
+                                    v_flex()
+                                        .gap_2()
+                                        .pt_4()
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .child(setting_heading(t!("settings.theme_mode"), t!("settings.theme_mode_detail")))
                                         .child(h_flex().w_full().gap_1().children(theme_mode_buttons))
-                                        .child(setting_heading("主题配色", "分别设置亮色和暗色模式使用的主题"))
+                                        .child(setting_heading(t!("settings.color_theme"), t!("settings.color_theme_detail")))
                                         .child(
                                             h_flex()
                                                 .w_full()
@@ -937,7 +993,7 @@ impl Render for SettingsPage {
                                                         .flex_1()
                                                         .gap_1()
                                                         .pl_4()
-                                                        .child(div().child("亮色"))
+                                                        .child(div().child(t!("option.light")))
                                                         .child(light_theme_picker),
                                                 )
                                                 .child(
@@ -945,7 +1001,7 @@ impl Render for SettingsPage {
                                                         .flex_1()
                                                         .gap_1()
                                                         .pl_4()
-                                                        .child(div().child("暗色"))
+                                                        .child(div().child(t!("option.dark")))
                                                         .child(dark_theme_picker),
                                                 ),
                                         )
@@ -956,7 +1012,7 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("托盘图标", "选择系统托盘图标的显示样式"))
+                                        .child(setting_heading(t!("settings.tray_icon"), t!("settings.tray_icon_detail")))
                                         .child(
                                             h_flex()
                                                 .w_full()
@@ -970,7 +1026,7 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("窗口装饰", "SSD 使用系统绘制标题栏；CSD 由 Lyrune 绘制窗口按钮和边框。切换后立即生效"))
+                                        .child(setting_heading(t!("settings.window_decoration"), t!("settings.window_decoration_detail")))
                                         .child(
                                             h_flex()
                                                 .w_full()
@@ -980,24 +1036,33 @@ impl Render for SettingsPage {
                                 ))
                                 .when(tab == SettingsTab::Appearance, |this| this.child(
                                     v_flex()
+                                        .gap_2()
+                                        .pt_4()
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .child(setting_heading(t!("settings.home_entry"), t!("settings.home_entry_detail")))
+                                        .child(h_flex().w_full().gap_1().children(home_entry_buttons)),
+                                ))
+                                .when(tab == SettingsTab::Appearance, |this| this.child(
+                                    v_flex()
                                         .gap_3()
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("字体", "按优先级填写字体名称，以逗号分隔"))
+                                        .child(setting_heading(t!("settings.fonts"), t!("settings.fonts_detail")))
                                         .child(font_field(
-                                            "UI 字体",
-                                            "应用于整个界面",
+                                            t!("settings.ui_font"),
+                                            t!("settings.ui_font_detail"),
                                             &self.settings_inputs.ui_font,
                                         ))
                                         .child(font_field(
-                                            "等宽字体",
-                                            "应用于时间等定宽文本",
+                                            t!("settings.monospace_font"),
+                                            t!("settings.monospace_font_detail"),
                                             &self.settings_inputs.monospace_font,
                                         ))
                                         .child(font_field(
-                                            "歌词字体",
-                                            "应用于主歌词、翻译与注音",
+                                            t!("settings.lyric_font"),
+                                            t!("settings.lyric_font_detail"),
                                             &self.settings_inputs.lyric_font,
                                         ))
                                         .child(
@@ -1007,7 +1072,7 @@ impl Render for SettingsPage {
                                                 .gap_2()
                                                 .child(
                                                     Button::new("reset-font-settings")
-                                                        .label("恢复默认")
+                                                        .label(t!("settings.reset_fonts"))
                                                         .outline()
                                                         .on_click(cx.listener(
                                                             |this, _, window, cx| {
@@ -1017,7 +1082,7 @@ impl Render for SettingsPage {
                                                 )
                                                 .child(
                                                     Button::new("apply-font-settings")
-                                                        .label("应用字体")
+                                                        .label(t!("settings.apply_fonts"))
                                                         .primary()
                                                         .on_click(cx.listener(
                                                             |this, _, window, cx| {
@@ -1028,10 +1093,10 @@ impl Render for SettingsPage {
                                         ),
                                 ))
                                 .when(tab == SettingsTab::Playback, |this| this.child(number_setting(
-                                    "歌曲缓存上限",
-                                    "超过上限时自动清理最久未播放的歌曲",
+                                    t!("settings.audio_cache_limit"),
+                                    t!("settings.audio_cache_limit_detail"),
                                     &self.settings_inputs.audio_cache_limit,
-                                    "GB",
+                                    "GB".into(),
                                     false,
                                     false,
                                 )))
@@ -1041,28 +1106,28 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("首选播放音质", "应用于后续加载的歌曲"))
+                                        .child(setting_heading(t!("settings.quality"), t!("settings.quality_detail")))
                                         .children(quality_rows),
                                 ))
                                 .when(tab == SettingsTab::Lyrics, |this| this.child(
                                     v_flex()
                                         .gap_3()
-                                        .child(setting_heading("歌词文字", "调整歌词的文字大小与排列"))
+                                        .child(setting_heading(t!("settings.lyric_text"), t!("settings.lyric_text_detail")))
                                         .child(
                                             setting_group()
                                                 .child(number_setting(
-                                                    "字号缩放",
-                                                    "缩放主歌词、翻译与注音的文字大小，行高随之等比例调整",
+                                                    t!("settings.font_scale"),
+                                                    t!("settings.font_scale_detail"),
                                                     &self.settings_inputs.lyric_font_scale,
-                                                    "%",
+                                                    "%".into(),
                                                     false,
                                                     true,
                                                 ))
                                                 .child(number_setting(
-                                                    "行间距",
-                                                    "调整相邻歌词之间的留白",
+                                                    t!("settings.line_spacing"),
+                                                    t!("settings.line_spacing_detail"),
                                                     &self.settings_inputs.lyric_line_spacing,
-                                                    "%",
+                                                    "%".into(),
                                                     false,
                                                     true,
                                                 )),
@@ -1074,46 +1139,46 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("歌词配色", "让歌词和背景呼应当前封面，同时保留主题风格；以下选项按流程执行"))
+                                        .child(setting_heading(t!("settings.lyric_colors"), t!("settings.lyric_colors_detail")))
                                         .child(
                                             setting_group()
                                                 .child(number_setting(
-                                                    "背景模糊程度",
-                                                    "高斯模糊半径占歌词背景边长的比例，数值越大背景细节越少",
+                                                    t!("settings.background_blur"),
+                                                    t!("settings.background_blur_detail"),
                                                     &self.settings_inputs.lyric_background_blur,
-                                                    "%",
+                                                    "%".into(),
                                                     false,
                                                     true,
                                                 ))
                                                 .child(number_setting(
-                                                    "背景彩度上限",
-                                                    "歌词背景的整体彩度，数值越小背景颜色越淡；设为 0 时只保留明暗",
+                                                    t!("settings.background_chroma"),
+                                                    t!("settings.background_chroma_detail"),
                                                     &self.settings_inputs.lyric_background_chroma,
-                                                    "",
+                                                    "".into(),
                                                     false,
                                                     true,
                                                 ))
                                                 .child(number_setting(
-                                                    "背景色差上限",
-                                                    "歌词背景与主题背景色的色差上限，数值越小背景越贴近主题",
+                                                    t!("settings.background_delta_e"),
+                                                    t!("settings.background_delta_e_detail"),
                                                     &self.settings_inputs.lyric_background_max_delta_e,
-                                                    "ΔE",
+                                                    "ΔE".into(),
                                                     false,
                                                     true,
                                                 ))
                                                 .child(number_setting(
-                                                    "歌词染色强度",
-                                                    "歌词背景对歌词文字的染色强度，数值越大文字越接近背景色调；设为 0% 时保留原始主题字色",
+                                                    t!("settings.lyric_tint"),
+                                                    t!("settings.lyric_tint_detail"),
                                                     &self.settings_inputs.lyric_tint,
-                                                    "%",
+                                                    "%".into(),
                                                     false,
                                                     true,
                                                 ))
                                                 .child(number_setting(
-                                                    "文字对比度下限",
-                                                    "歌词文字和歌词背景的对比度下限，对比度不足会自动压暗或提亮背景；设为 0 时不调整",
+                                                    t!("settings.text_contrast"),
+                                                    t!("settings.text_contrast_detail"),
                                                     &self.settings_inputs.lyric_background_contrast_lc,
-                                                    "Lc",
+                                                    "Lc".into(),
                                                     false,
                                                     true,
                                                 )),
@@ -1123,18 +1188,18 @@ impl Render for SettingsPage {
                                     v_flex()
                                         .gap_4()
                                         .child(number_setting(
-                                            "图片内存缓存",
-                                            "图片最大缓存数，缩小该数值可以减少内存占用，但同屏显示图片超过该数值会出现渲染问题",
+                                            t!("settings.image_cache"),
+                                            t!("settings.image_cache_detail"),
                                             &self.settings_inputs.image_cache_capacity,
-                                            "张",
+                                            t!("settings.image_cache_unit"),
                                             false,
                                             false,
                                         ))
                                         .child(number_setting(
-                                            "页面历史上限",
-                                            "最多保留的页面数量（包含当前页），缩小该数值会立即清理最早的历史页面",
+                                            t!("settings.history_limit"),
+                                            t!("settings.history_limit_detail"),
                                             &self.settings_inputs.navigation_history_limit,
-                                            "页",
+                                            t!("settings.history_limit_unit"),
                                             true,
                                             false,
                                         )),
@@ -1146,23 +1211,23 @@ impl Render for SettingsPage {
                                         .border_t_1()
                                         .border_color(theme.border)
                                         .child(setting_heading(
-                                            "动画帧率",
-                                            "默认表示跟随显示器刷新率；越高越流畅，也会增加资源消耗",
+                                            t!("settings.frame_rate"),
+                                            t!("settings.frame_rate_detail"),
                                         ))
-                                        .child(frame_rate_setting("歌词逐字高亮与横向跟随", highlight_frame_rate_buttons))
-                                        .child(frame_rate_setting("歌词平滑滚动", scroll_frame_rate_buttons))
-                                        .child(frame_rate_setting("播放进度条", progress_frame_rate_buttons)),
+                                        .child(frame_rate_setting(t!("settings.highlight_frame_rate"), highlight_frame_rate_buttons))
+                                        .child(frame_rate_setting(t!("settings.scroll_frame_rate"), scroll_frame_rate_buttons))
+                                        .child(frame_rate_setting(t!("settings.progress_frame_rate"), progress_frame_rate_buttons)),
                                 ))
                                 .when(tab == SettingsTab::Other, |this| this.child(
                                     v_flex()
                                         .gap_2()
-                                        .child(setting_heading("更新", "启动时在后台检查新版本，不会影响正常使用"))
+                                        .child(setting_heading(t!("settings.updates"), t!("settings.updates_detail")))
                                         .child(
                                             Button::new("check-updates-on-startup")
                                                 .label(if check_updates_on_startup {
-                                                    "启动时检查更新：开启"
+                                                    t!("settings.check_on_startup_on")
                                                 } else {
-                                                    "启动时检查更新：关闭"
+                                                    t!("settings.check_on_startup_off")
                                                 })
                                                 .ghost()
                                                 .selected(check_updates_on_startup)
@@ -1175,9 +1240,9 @@ impl Render for SettingsPage {
                                         .child(
                                             Button::new("check-updates-now")
                                             .label(if self.update_check_in_progress {
-                                                "正在检查更新…"
+                                                t!("settings.checking_updates")
                                             } else {
-                                                "立即检查更新"
+                                                t!("settings.check_updates_now")
                                             })
                                             .outline()
                                             .w_full()
@@ -1210,6 +1275,8 @@ impl LyruneView {
             }
             SettingsAction::ThemeMode(mode) => self.set_color_theme_mode(*mode, window, cx),
             SettingsAction::TrayIcon(style) => self.set_tray_icon_style(*style, cx),
+            SettingsAction::Language(language) => self.set_language(*language, window, cx),
+            SettingsAction::HomeEntry(entry) => self.set_home_entry(*entry, cx),
             SettingsAction::CheckOnStartup(enabled) => {
                 self.set_check_updates_on_startup(*enabled, cx)
             }
@@ -1318,6 +1385,40 @@ impl LyruneView {
             cx.notify();
         });
         crate::set_tray_icon_style(style.resolve(cx.window_appearance()), cx);
+        self.preferences.read(cx).save();
+        cx.notify();
+    }
+
+    fn set_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
+        if self.preferences.read(cx).settings.language == language {
+            return;
+        }
+        rust_i18n::set_locale(language.locale());
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.settings.language = language;
+            cx.notify();
+        });
+        // Text held by inputs, table columns, and the tray is not rebuilt on render.
+        self.settings_page.update(cx, |page, cx| {
+            page.settings_inputs.refresh_placeholders(window, cx)
+        });
+        self.browser
+            .update(cx, |browser, cx| browser.refresh_locale(window, cx));
+        crate::refresh_tray_labels(cx);
+        self.preferences.read(cx).save();
+        // Cached views only re-render when refreshed.
+        window.refresh();
+        cx.notify();
+    }
+
+    fn set_home_entry(&mut self, entry: HomeEntry, cx: &mut Context<Self>) {
+        if self.preferences.read(cx).settings.home_entry == entry {
+            return;
+        }
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.settings.home_entry = entry;
+            cx.notify();
+        });
         self.preferences.read(cx).save();
         cx.notify();
     }

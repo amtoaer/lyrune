@@ -97,14 +97,14 @@ mod platform {
         fn menu(&self) -> Vec<MenuItem<Self>> {
             vec![
                 StandardItem {
-                    label: "打开 Lyrune".to_owned(),
+                    label: t!("tray.open").into_owned(),
                     activate: Box::new(|tray: &mut LinuxTray| tray.send(TrayCommand::Show)),
                     ..Default::default()
                 }
                 .into(),
                 MenuItem::Separator,
                 StandardItem {
-                    label: "退出".to_owned(),
+                    label: t!("tray.quit").into_owned(),
                     icon_name: "application-exit".to_owned(),
                     activate: Box::new(|tray: &mut LinuxTray| tray.send(TrayCommand::Quit)),
                     ..Default::default()
@@ -139,6 +139,11 @@ mod platform {
             self.handle.update(|tray| tray.icon = icon);
             Ok(())
         }
+
+        pub fn refresh_labels(&self) {
+            // The menu is rebuilt from the current locale on every update.
+            self.handle.update(|_| {});
+        }
     }
 
     impl Drop for DesktopTray {
@@ -161,6 +166,8 @@ mod platform {
 
     pub struct DesktopTray {
         _icon: TrayIcon,
+        show: MenuItem,
+        quit: MenuItem,
     }
 
     impl DesktopTray {
@@ -169,8 +176,8 @@ mod platform {
             style: TrayIconStyle,
         ) -> Result<Self> {
             let menu = Menu::new();
-            let show = MenuItem::new("打开 Lyrune", true, None);
-            let quit = MenuItem::new("退出", true, None);
+            let show = MenuItem::new(t!("tray.open"), true, None);
+            let quit = MenuItem::new(t!("tray.quit"), true, None);
             menu.append_items(&[&show, &quit])
                 .context("无法创建系统托盘菜单")?;
 
@@ -213,7 +220,11 @@ mod platform {
                 .with_menu_on_left_click(false)
                 .build()
                 .context("无法注册系统托盘图标")?;
-            Ok(Self { _icon: icon })
+            Ok(Self {
+                _icon: icon,
+                show,
+                quit,
+            })
         }
 
         pub fn set_style(&self, style: TrayIconStyle) -> Result<()> {
@@ -222,6 +233,11 @@ mod platform {
             self._icon
                 .set_icon(Some(icon))
                 .context("无法更新系统托盘图标")
+        }
+
+        pub fn refresh_labels(&self) {
+            self.show.set_text(t!("tray.open"));
+            self.quit.set_text(t!("tray.quit"));
         }
     }
 }

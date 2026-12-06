@@ -44,7 +44,7 @@ impl ProtocolClient {
                  AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
             )
             .build()
-            .context("无法创建 QQ 音乐 HTTP 客户端")?;
+            .context(t!("client.http_client_failed"))?;
         Ok(Self {
             client,
             cdn: Arc::new(RwLock::new(cdn_cache.normalized())),
@@ -157,12 +157,12 @@ impl ProtocolClient {
         let response = request
             .send()
             .await
-            .context("QQ 音乐网关请求失败")?
+            .context(t!("gateway.request_failed"))?
             .error_for_status()
-            .context("QQ 音乐网关拒绝了请求")?
+            .context(t!("gateway.rejected"))?
             .json::<Value>()
             .await
-            .context("QQ 音乐网关返回了无效 JSON")?;
+            .context(t!("gateway.invalid_json"))?;
         response_data(response)
     }
 }
@@ -174,24 +174,24 @@ fn response_data(mut response: Value) -> Result<Value> {
         if is_credential_rejection_code(global_code) {
             return Err(CredentialError::Rejected { code: global_code }.into());
         }
-        bail!("QQ 音乐网关返回错误码 {global_code}");
+        bail!(t!("gateway.error_code", code = global_code));
     }
 
     let result = response
         .get_mut("result")
-        .context("QQ 音乐网关响应缺少 result")?;
+        .context(t!("gateway.missing_result"))?;
     let result_code = integer_field(result, &["code"]).unwrap_or_default();
     if result_code != 0 {
         if is_credential_rejection_code(result_code) {
             return Err(CredentialError::Rejected { code: result_code }.into());
         }
-        bail!("QQ 音乐业务接口返回错误码 {result_code}");
+        bail!(t!("gateway.business_error_code", code = result_code));
     }
 
     result
         .get_mut("data")
         .map(Value::take)
-        .context("QQ 音乐网关响应缺少 data")
+        .context(t!("gateway.missing_data"))
 }
 
 fn is_credential_rejection_code(code: u64) -> bool {
@@ -223,7 +223,7 @@ mod tests {
             response_data(json!({"result": {}}))
                 .unwrap_err()
                 .to_string(),
-            "QQ 音乐网关响应缺少 data"
+            "QQ Music gateway response is missing data"
         );
     }
 

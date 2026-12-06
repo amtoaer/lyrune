@@ -1070,7 +1070,7 @@ fn search_results_survive_paging_errors() {
     };
     resource.apply_results(Err(anyhow::anyhow!("offline")));
     assert!(!resource.loading && resource.results.is_none());
-    assert_eq!(resource.error.as_deref(), Some("搜索失败：offline"));
+    assert_eq!(resource.error.as_deref(), Some("Search failed: offline"));
 
     resource.loading = true;
     resource.apply_results(Ok(SearchResults {
@@ -1122,7 +1122,7 @@ fn search_results_survive_paging_errors() {
     assert!(!resource.loading_more[SearchCategory::Songs.index()]);
     assert_eq!(
         resource.error.as_deref(),
-        Some("继续加载搜索结果失败：albums: timeout")
+        Some("Failed to load more search results: albums: timeout")
     );
 }
 
@@ -1182,7 +1182,7 @@ fn artist_results_keep_independent_pages() {
     assert!(!albums.has_more && !resource.albums_loading_more);
     assert_eq!(
         resource.song_error.as_deref(),
-        Some("加载歌手歌曲失败：songs: offline")
+        Some("Failed to load the artist's songs: songs: offline")
     );
 
     resource.songs_loading = true;
@@ -1209,7 +1209,7 @@ fn artist_results_keep_independent_pages() {
 fn search_categories_follow_the_product_order() {
     assert_eq!(
         SearchCategory::ALL.map(SearchCategory::label),
-        ["单曲", "歌单", "专辑", "歌手"]
+        ["Songs", "Playlists", "Albums", "Artists"]
     );
 }
 

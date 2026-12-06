@@ -29,12 +29,12 @@ impl PreparedPlayback {
                 .build(),
             None => builder.build(),
         }
-        .context("无法解码歌曲音频流")?;
+        .context(t!("playback.decode_failed"))?;
 
         if !resume_at.is_zero() {
             decoder
                 .try_seek(resume_at)
-                .context("无法跳转到目标播放位置")?;
+                .context(t!("playback.seek_failed"))?;
         }
 
         Ok(Self {
@@ -70,7 +70,7 @@ struct SmoothClock {
 impl AudioPlayer {
     pub fn new() -> Result<Self> {
         let mut device =
-            DeviceSinkBuilder::open_default_sink().context("无法打开默认音频输出设备")?;
+            DeviceSinkBuilder::open_default_sink().context(t!("playback.open_output_failed"))?;
         device.log_on_drop(false);
         let player = Player::connect_new(device.mixer());
         Ok(Self {

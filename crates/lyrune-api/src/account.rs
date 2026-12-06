@@ -17,9 +17,9 @@ const QR_DATA_PREFIX: &str = "data:image/png;base64,";
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum CredentialError {
-    #[error("QQ 音乐登录凭据已失效（错误码 {code}），请重新登录")]
+    #[error("{}", t!("credential.rejected", code = code))]
     Rejected { code: u64 },
-    #[error("QQ 音乐登录凭据已注销")]
+    #[error("{}", t!("credential.revoked"))]
     Revoked,
 }
 
@@ -250,30 +250,30 @@ pub async fn run_qr_login(events: mpsc::UnboundedSender<LoginEvent>, client_guid
 async fn qr_login(events: &mpsc::UnboundedSender<LoginEvent>, client_guid: String) -> Result<()> {
     ensure!(
         !client_guid.trim().is_empty(),
-        "设备标识未保存，请检查应用设置后重新启动"
+        t!("login.device_id_missing")
     );
     let client = LoginClient::new(client_guid.clone());
     let qr = client
         .get_login_qrcode()
         .await
-        .context("无法创建 QQ 音乐扫码会话")?;
+        .context(t!("login.qr_session_failed"))?;
     // 扫码循环独占 MQTT 会话，状态随本次登录任务一起结束。
     let mut session = MqttLoginSession::new(&qr.qr_key);
 
     let encoded = qr
         .qr_code
         .strip_prefix(QR_DATA_PREFIX)
-        .context("QQ 音乐返回了无法识别的二维码")?;
+        .context(t!("login.qr_unrecognized"))?;
     let png = base64::engine::general_purpose::STANDARD
         .decode(encoded)
-        .context("无法解码 QQ 音乐二维码")?;
+        .context(t!("login.qr_decode_failed"))?;
     let _ = events.send(LoginEvent::QrReady(png));
 
     loop {
         match client
             .get_login_token_with_mqtt_session(&qr.qr_key, &mut session)
             .await
-            .context("QQ 音乐扫码状态查询失败")?
+            .context(t!("login.qr_status_failed"))?
         {
             LoginStatus::WaitingScan => {
                 let _ = events.send(LoginEvent::WaitingScan);
@@ -303,7 +303,7 @@ async fn refresh_credential(credential: QqCredential) -> Result<QqCredential> {
     let token = client
         .refresh_login_token(&previous)
         .await
-        .context("QQ 音乐凭据刷新失败")?;
+        .context(t!("credential.refresh_failed"))?;
 
     let mut refreshed = QqCredential::from_token(token, credential.client_guid);
     if refreshed.encrypted_uin.is_empty() {

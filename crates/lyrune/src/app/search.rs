@@ -143,12 +143,12 @@ impl BrowserView {
         cx: &mut Context<Self>,
     ) {
         let Some(credential) = self.account.read(cx).credential.clone() else {
-            lock_resource(&resource).error = Some("请先登录 QQ 音乐".to_owned());
+            lock_resource(&resource).error = Some(t!("common.sign_in_first").into_owned());
             cx.notify();
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            lock_resource(&resource).error = Some("QQ 音乐客户端不可用".to_owned());
+            lock_resource(&resource).error = Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -169,7 +169,7 @@ impl BrowserView {
                 client.search(&credential, &query, SEARCH_PAGE_SIZE as u64),
             )
             .await
-            .context("QQ 音乐搜索等待超过 30 秒")
+            .context(t!("search.timeout"))
             .and_then(|result| result)
         });
 
@@ -204,7 +204,7 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            lock_resource(&resource).error = Some("QQ 音乐客户端不可用".to_owned());
+            lock_resource(&resource).error = Some(t!("common.client_unavailable").into_owned());
             cx.notify();
             return;
         };
@@ -519,7 +519,7 @@ impl BrowserView {
                         .gap_3()
                         .text_color(theme.muted_foreground)
                         .child(Spinner::new().with_size(px(24.)).color(theme.primary))
-                        .child("正在搜索…"),
+                        .child(t!("search.searching")),
                 )
             })
             .when(
@@ -538,7 +538,7 @@ impl BrowserView {
                                     .outline()
                                     .h(px(44.))
                                     .px_4()
-                                    .label("重新搜索")
+                                    .label(t!("search.retry"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let Some(resource) = this.search.resource.clone() else {
                                             return;
@@ -557,7 +557,10 @@ impl BrowserView {
                         .items_center()
                         .justify_center()
                         .text_color(theme.muted_foreground)
-                        .child(format!("没有找到相关{}", self.search.category.label())),
+                        .child(t!(
+                            "search.no_results",
+                            category = self.search.category.label()
+                        )),
                 )
             })
             .when(!search_loading && has_results && !is_empty, |this| {

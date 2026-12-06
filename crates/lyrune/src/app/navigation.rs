@@ -1,6 +1,7 @@
 //! 页面历史保存浏览位置和资源强引用，弱引用索引只负责查找可复用的资源。
 //! 共享资源可在离开页面后完成加载；是否刷新当前控件由资源身份决定。
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use gpui::{App, Context, Pixels, Window, px};
@@ -60,12 +61,12 @@ pub(super) enum SearchCategory {
 impl SearchCategory {
     pub(super) const ALL: [Self; 4] = [Self::Songs, Self::Playlists, Self::Albums, Self::Artists];
 
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn label(self) -> Cow<'static, str> {
         match self {
-            Self::Songs => "单曲",
-            Self::Playlists => "歌单",
-            Self::Albums => "专辑",
-            Self::Artists => "歌手",
+            Self::Songs => t!("search.songs"),
+            Self::Playlists => t!("search.playlists"),
+            Self::Albums => t!("search.albums"),
+            Self::Artists => t!("search.artists"),
         }
     }
 
@@ -203,7 +204,7 @@ impl SearchResource {
             }
             Err(error) => {
                 self.results = None;
-                self.error = Some(format!("搜索失败：{error:#}"));
+                self.error = Some(t!("search.failed", error = format!("{error:#}")).into_owned());
             }
         }
     }
@@ -229,7 +230,8 @@ impl SearchResource {
                 append_shared_search_page(&mut results.playlists, page)
             }
             (_, Err(error)) => {
-                self.error = Some(format!("继续加载搜索结果失败：{error:#}"));
+                self.error =
+                    Some(t!("search.load_more_failed", error = format!("{error:#}")).into_owned());
             }
             _ => {}
         }
@@ -262,7 +264,8 @@ impl ArtistResource {
                 self.songs = Some(page.into());
             }
             Err(error) => {
-                self.song_error = Some(format!("加载歌手歌曲失败：{error:#}"));
+                self.song_error =
+                    Some(t!("artist.songs_failed", error = format!("{error:#}")).into_owned());
             }
         }
     }
@@ -282,7 +285,8 @@ impl ArtistResource {
                 }
             }
             Err(error) => {
-                self.album_error = Some(format!("加载歌手专辑失败：{error:#}"));
+                self.album_error =
+                    Some(t!("artist.albums_failed", error = format!("{error:#}")).into_owned());
             }
         }
     }

@@ -150,9 +150,9 @@ impl LyruneView {
                 Some(Arc::new(player))
             }
             Err(error) => {
-                initial_errors.push(format!(
-                    "音频设备初始化失败：{error:#}；仍可浏览 QQ 音乐歌单"
-                ));
+                initial_errors.push(
+                    t!("startup.audio_device_failed", error = format!("{error:#}")).into_owned(),
+                );
                 None
             }
         };
@@ -160,7 +160,9 @@ impl LyruneView {
             match AudioCache::new(audio_cache_limit_bytes(settings.audio_cache_limit_gb)) {
                 Ok(cache) => Some(cache),
                 Err(error) => {
-                    initial_errors.push(format!("音频缓存初始化失败：{error:#}"));
+                    initial_errors.push(
+                        t!("startup.audio_cache_failed", error = format!("{error:#}")).into_owned(),
+                    );
                     None
                 }
             };
@@ -168,14 +170,17 @@ impl LyruneView {
         let cdn_cache = match CdnCacheStore::load() {
             Ok(cache) => cache,
             Err(error) => {
-                initial_errors.push(format!("CDN 缓存读取失败：{error:#}"));
+                initial_errors.push(
+                    t!("startup.cdn_cache_failed", error = format!("{error:#}")).into_owned(),
+                );
                 Default::default()
             }
         };
         let protocol_client = match ProtocolClient::new_with_cdn_cache(cdn_cache) {
             Ok(client) => Some(client),
             Err(error) => {
-                initial_errors.push(format!("QQ 音乐客户端初始化失败：{error:#}"));
+                initial_errors
+                    .push(t!("startup.client_failed", error = format!("{error:#}")).into_owned());
                 None
             }
         };
@@ -502,8 +507,9 @@ impl LyruneView {
                 });
                 match result {
                     Ok(Some(update)) => this.notify_update(update, cx),
-                    Ok(None) if manual => this.notify_success("当前已是最新版本", cx),
-                    Err(error) => this.notify_error(format!("检查更新失败：{error:#}"), cx),
+                    Ok(None) if manual => this.notify_success(t!("update.latest"), cx),
+                    Err(error) => this
+                        .notify_error(t!("update.check_failed", error = format!("{error:#}")), cx),
                     _ => {}
                 }
                 cx.notify();
@@ -519,14 +525,14 @@ impl LyruneView {
         );
         self.notify_status(
             Notification::new()
-                .message(format!("发现 Lyrune 新版本 v{}", update.version))
+                .message(t!("update.available", version = update.version))
                 .w(px(320.))
                 .mx_auto()
                 .action(move |_, _, cx| {
                     let url = url.clone();
                     let foreground = cx.theme().info_foreground;
                     Button::new("open-update-release")
-                        .label("前往更新")
+                        .label(t!("update.open"))
                         .custom(
                             ButtonCustomVariant::new(cx)
                                 .foreground(foreground)

@@ -409,7 +409,10 @@ async fn prepare_playback_option(
 ) -> anyhow::Result<PreparedStream> {
     let urls = option.urls().map(str::to_owned).collect::<Vec<_>>();
     if option.encrypted {
-        let ekey = option.ekey.as_deref().context("QQ 音乐加密音源缺少 ekey")?;
+        let ekey = option
+            .ekey
+            .as_deref()
+            .context(t!("playback.missing_ekey"))?;
         audio_cache
             .prepare_encrypted(urls, ekey, track, option.quality)
             .await
@@ -483,16 +486,16 @@ async fn prepare_playback_stream(
                     }
                     Err(error) => {
                         available_qualities.retain(|candidate| *candidate != quality);
-                        last_error = Some(error.context(format!(
-                            "“{}”的{}音源不可用",
-                            track.title,
-                            quality.label()
+                        last_error = Some(error.context(t!(
+                            "playback.quality_unavailable",
+                            title = track.title,
+                            quality = quality.label()
                         )));
                     }
                 }
             }
             let (quality, stream) = prepared.ok_or_else(|| {
-                last_error.unwrap_or_else(|| anyhow::anyhow!("QQ 音乐没有返回当前账号可播放的音质"))
+                last_error.unwrap_or_else(|| anyhow::anyhow!(t!("playback.no_quality")))
             })?;
             (quality, stream, available_qualities, options)
         }
@@ -518,7 +521,7 @@ impl Playback {
         cx: &mut Context<Self>,
     ) {
         let Some(credential) = self.account.read(cx).credential.clone() else {
-            self.notify_error("请先登录 QQ 音乐", cx);
+            self.notify_error(t!("common.sign_in_first"), cx);
             cx.notify();
             return;
         };
@@ -532,17 +535,17 @@ impl Playback {
             return;
         };
         let Some(audio_cache) = self.audio_cache.clone() else {
-            self.notify_error("音频缓存不可用，无法创建播放流", cx);
+            self.notify_error(t!("playback.cache_unavailable"), cx);
             cx.notify();
             return;
         };
         let Some(audio) = &self.state.audio else {
-            self.notify_error("没有可用的音频输出设备", cx);
+            self.notify_error(t!("playback.no_output"), cx);
             cx.notify();
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.notify_error("QQ 音乐客户端不可用", cx);
+            self.notify_error(t!("common.client_unavailable"), cx);
             cx.notify();
             return;
         };
@@ -630,7 +633,7 @@ impl Playback {
                 let playback =
                     tokio::task::spawn_blocking(move || PreparedPlayback::new(stream, resume_at))
                         .await
-                        .context("音频解码准备任务异常退出")??;
+                        .context(t!("playback.decode_task_failed"))??;
                 Ok::<_, anyhow::Error>((playback, location, available_qualities))
             }
             .await;
@@ -671,15 +674,23 @@ impl Playback {
                                     this.state
                                         .audio
                                         .as_ref()
-                                        .context("音频输出设备不可用")
+                                        .context(t!("playback.output_unavailable"))
                                         .and_then(|audio| audio.replace(playback, autoplay))
                                         .map_err(|error| {
-                                            format!("播放歌曲“{}”失败：{error:#}", track_title)
+                                            t!(
+                                                "playback.play_failed",
+                                                title = track_title,
+                                                error = format!("{error:#}")
+                                            )
+                                            .into_owned()
                                         })
                                 }
-                                Err(error) => {
-                                    Err(format!("获取歌曲“{}”失败：{error:#}", track_title))
-                                }
+                                Err(error) => Err(t!(
+                                    "playback.fetch_failed",
+                                    title = track_title,
+                                    error = format!("{error:#}")
+                                )
+                                .into_owned()),
                             };
                             match playback_result {
                                 Ok(()) => {

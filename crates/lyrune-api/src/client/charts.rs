@@ -28,9 +28,9 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载 QQ 音乐排行榜")?;
+            .context(t!("charts.load_failed"))?;
         let directory: ChartDirectory =
-            serde_json::from_value(data).context("QQ 音乐排行榜目录格式发生了变化")?;
+            serde_json::from_value(data).context(t!("charts.catalog_changed"))?;
         Ok(directory.group)
     }
 
@@ -51,17 +51,16 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载 QQ 音乐榜单歌曲")?;
+            .context(t!("charts.tracks_failed"))?;
         parse_chart_page(data, top_id, period, offset)
     }
 }
 
 fn parse_chart_page(data: Value, top_id: u64, period: &str, offset: u64) -> Result<PlaylistPage> {
-    let detail: ChartDetail =
-        serde_json::from_value(data).context("QQ 音乐榜单详情格式发生了变化")?;
+    let detail: ChartDetail = serde_json::from_value(data).context(t!("charts.detail_changed"))?;
     ensure!(
         detail.data.top_id == top_id && detail.data.period == period,
-        "QQ 音乐返回的榜单或期数与请求不符"
+        t!("charts.mismatch")
     );
     let tracks = detail
         .song_info_list

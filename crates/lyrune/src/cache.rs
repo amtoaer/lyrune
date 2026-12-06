@@ -89,7 +89,7 @@ struct EncryptedCacheMismatch;
 
 impl std::fmt::Display for EncryptedCacheMismatch {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("QQ 音乐加密缓存与当前 ekey 不匹配")
+        formatter.write_str(&t!("cache.ekey_mismatch"))
     }
 }
 
@@ -228,7 +228,7 @@ impl Drop for CacheLease {
 impl AudioCache {
     pub fn new(max_size_bytes: u64) -> Result<Self> {
         let project_dirs =
-            ProjectDirs::from("dev", "lyrune", "Lyrune").context("无法确定 Lyrune 音频缓存目录")?;
+            ProjectDirs::from("dev", "lyrune", "Lyrune").context(t!("cache.dir_unknown"))?;
         Self::with_root_and_limit(project_dirs.cache_dir().join("audio-v1"), max_size_bytes)
     }
 
@@ -246,7 +246,7 @@ impl AudioCache {
                  AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
             )
             .build()
-            .context("无法创建音频流 HTTP 客户端")?;
+            .context(t!("cache.http_client_failed"))?;
 
         Ok(Self {
             root: Arc::new(root),
@@ -278,7 +278,7 @@ impl AudioCache {
 
         tokio::fs::create_dir_all(self.root.as_ref())
             .await
-            .context("无法创建音频缓存目录")?;
+            .context(t!("cache.create_dir_failed"))?;
         let index_path = self.root.join(CACHE_INDEX_FILE);
         let persisted = tokio::fs::read(&index_path)
             .await
@@ -302,8 +302,8 @@ impl AudioCache {
         };
         tokio::fs::create_dir_all(self.root.as_ref())
             .await
-            .context("无法创建音频缓存目录")?;
-        let bytes = serde_json::to_vec(&persisted).context("无法序列化歌曲缓存索引")?;
+            .context(t!("cache.create_dir_failed"))?;
+        let bytes = serde_json::to_vec(&persisted).context(t!("cache.index_serialize_failed"))?;
         let temporary_path = self.root.join(CACHE_INDEX_TEMP_FILE);
         let index_path = self.root.join(CACHE_INDEX_FILE);
         let mut temporary = tokio::fs::OpenOptions::new()
@@ -312,20 +312,20 @@ impl AudioCache {
             .write(true)
             .open(&temporary_path)
             .await
-            .context("无法创建歌曲缓存临时索引")?;
+            .context(t!("cache.index_temp_create_failed"))?;
         temporary
             .write_all(&bytes)
             .await
-            .context("无法写入歌曲缓存临时索引")?;
+            .context(t!("cache.index_temp_write_failed"))?;
         // 等待 Tokio 完成写入再替换文件，磁盘回写交给内核。
         temporary
             .flush()
             .await
-            .context("无法同步歌曲缓存临时索引")?;
+            .context(t!("cache.index_temp_sync_failed"))?;
         drop(temporary);
         tokio::fs::rename(&temporary_path, &index_path)
             .await
-            .context("无法替换歌曲缓存索引")?;
+            .context(t!("cache.index_replace_failed"))?;
         self.index.lock().await.persisted_revision = revision;
         Ok(())
     }
@@ -519,11 +519,11 @@ impl AudioCache {
         format: EncryptedFormat,
     ) -> Result<PreparedStream> {
         let urls = unique_urls(urls);
-        let first_url = urls.first().context("歌曲没有可用的加密 CDN 下载地址")?;
+        let first_url = urls.first().context(t!("cache.no_encrypted_url"))?;
         let source_variant = encrypted_source_variant(first_url);
         tokio::fs::create_dir_all(self.root.as_ref())
             .await
-            .context("无法创建音频缓存目录")?;
+            .context(t!("cache.create_dir_failed"))?;
         let identity = CacheIdentity::encrypted(track, quality, &source_variant);
         let key = identity.key();
         let guard = self.key_lock(&key).lock_owned().await;
@@ -567,14 +567,14 @@ impl AudioCache {
         {
             let path = paths.media;
             let ekey = ekey.to_owned();
-            let length = expected_length.context("QQ 音乐加密音频缺少长度")?;
+            let length = expected_length.context(t!("cache.encrypted_missing_length"))?;
             // 等待方取消时阻塞任务仍会继续；缓存锁随任务移动，避免探测途中被重写。
             let (source, guard) = tokio::task::spawn_blocking(move || {
                 let source = open_validated_encrypted_file(&path, &ekey, length, format);
                 (source, guard)
             })
             .await
-            .context("QQ 音乐加密缓存解密探测任务异常退出")?;
+            .context(t!("cache.encrypted_cache_probe_failed"))?;
             let source = source?;
             self.record_access(&key, existing_length).await;
             drop(guard);
@@ -596,7 +596,7 @@ impl AudioCache {
         let (response, resume_from, active_url) = self
             .open_stream_response(&urls, &paths.media, existing_length, validator.as_deref())
             .await
-            .context("打开 QQ 音乐加密流失败")?;
+            .context(t!("cache.encrypted_open_failed"))?;
         if existing_length > 0 && resume_from == 0 {
             metadata = None;
         }
@@ -609,9 +609,9 @@ impl AudioCache {
                     .content_length()
                     .map(|remaining| resume_from.saturating_add(remaining))
             })
-            .context("QQ 音乐加密流缺少内容长度")?;
+            .context(t!("cache.encrypted_missing_content_length"))?;
         if content_length == 0 {
-            bail!("QQ 音乐返回了空的加密音频流");
+            bail!(t!("cache.encrypted_empty"));
         }
         let metadata = CacheMetadata {
             schema_version: CACHE_SCHEMA_VERSION,
@@ -662,13 +662,13 @@ impl AudioCache {
                 guard,
             )
             .await
-            .context("无法初始化 QQ 音乐加密流")?;
-        let cipher = QmcCipher::from_ekey(ekey).map_err(|_| anyhow!("QQ 音乐 ekey 无效"))?;
+            .context(t!("cache.encrypted_init_failed"))?;
+        let cipher = QmcCipher::from_ekey(ekey).map_err(|_| anyhow!(t!("cache.invalid_ekey")))?;
         let download = tokio::task::spawn_blocking(move || {
             validate_decrypted_source(DecryptReader::new(download, cipher, content_length), format)
         })
         .await
-        .context("QQ 音乐加密流解密探测任务异常退出")??;
+        .context(t!("cache.encrypted_stream_probe_failed"))??;
         Ok(PreparedStream {
             source: CachedAudioSource::EncryptedStreaming {
                 source: download,
@@ -716,10 +716,10 @@ impl AudioCache {
         validate_remote: bool,
     ) -> Result<PreparedStream> {
         let urls = unique_urls(urls);
-        let primary_url = urls.first().context("歌曲没有可用的 CDN 下载地址")?;
+        let primary_url = urls.first().context(t!("cache.no_url"))?;
         tokio::fs::create_dir_all(self.root.as_ref())
             .await
-            .context("无法创建音频缓存目录")?;
+            .context(t!("cache.create_dir_failed"))?;
 
         let identity = CacheIdentity::new(track, quality);
         let key = identity.key();
@@ -789,8 +789,8 @@ impl AudioCache {
                 (source, guard)
             })
             .await
-            .context("歌曲缓存打开任务异常退出")?;
-            let source = source.context("无法打开已缓存的歌曲")?;
+            .context(t!("cache.open_task_failed"))?;
+            let source = source.context(t!("cache.open_cached_failed"))?;
             self.record_access(&key, existing_length).await;
             return Ok(PreparedStream {
                 source: CachedAudioSource::Complete {
@@ -829,7 +829,7 @@ impl AudioCache {
                     .map(|remaining| resume_from.saturating_add(remaining))
             });
         if content_length == Some(0) {
-            bail!("QQ 音乐返回了空音频流");
+            bail!(t!("cache.empty_stream"));
         }
 
         let metadata = CacheMetadata {
@@ -882,7 +882,7 @@ impl AudioCache {
                 guard,
             )
             .await
-            .context("无法初始化歌曲流")?;
+            .context(t!("cache.stream_init_failed"))?;
 
         Ok(PreparedStream {
             source: CachedAudioSource::Streaming {
@@ -914,7 +914,7 @@ impl AudioCache {
         let local_stream: ByteStream = if resume_from > 0 {
             let local = tokio::fs::File::open(&paths.media)
                 .await
-                .context("无法读取部分歌曲缓存")?;
+                .context(t!("cache.partial_read_failed"))?;
             Box::new(ReaderStream::new(local.take(resume_from)))
         } else {
             Box::new(futures_util::stream::empty())
@@ -987,9 +987,9 @@ impl AudioCache {
             .timeout(Duration::from_secs(15))
             .send()
             .await
-            .context("无法检查远端音频状态")?
+            .context(t!("cache.remote_check_failed"))?
             .error_for_status()
-            .context("远端音频状态检查失败")?;
+            .context(t!("cache.remote_check_rejected"))?;
         let content_length = response
             .headers()
             .get(CONTENT_LENGTH)
@@ -1015,9 +1015,9 @@ impl AudioCache {
             .header(RANGE, format!("bytes=0-{}", probe_length - 1))
             .send()
             .await
-            .context("无法验证歌曲缓存")?
+            .context(t!("cache.verify_failed"))?
             .error_for_status()
-            .context("歌曲缓存验证请求失败")?;
+            .context(t!("cache.verify_rejected"))?;
 
         let mut remote_prefix = Vec::with_capacity(probe_length as usize);
         let mut stream = response.bytes_stream();
@@ -1025,19 +1025,19 @@ impl AudioCache {
             let Some(chunk) = stream.next().await else {
                 break;
             };
-            let chunk = chunk.context("读取歌曲缓存验证数据失败")?;
+            let chunk = chunk.context(t!("cache.verify_read_failed"))?;
             let remaining = probe_length as usize - remote_prefix.len();
             remote_prefix.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
         }
 
         let mut local = tokio::fs::File::open(path)
             .await
-            .context("无法打开歌曲缓存进行验证")?;
+            .context(t!("cache.verify_open_failed"))?;
         let mut local_prefix = vec![0; probe_length as usize];
         local
             .read_exact(&mut local_prefix)
             .await
-            .context("歌曲缓存长度与记录不一致")?;
+            .context(t!("cache.length_mismatch"))?;
 
         Ok(remote_prefix == local_prefix)
     }
@@ -1059,7 +1059,7 @@ impl AudioCache {
                 Err(error) => last_error = Some(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| anyhow!("歌曲没有可用的 CDN 下载地址")))
+        Err(last_error.unwrap_or_else(|| anyhow!(t!("cache.no_url"))))
     }
 
     async fn open_stream_response_from(
@@ -1083,8 +1083,8 @@ impl AudioCache {
 
         let response = tokio::time::timeout(CDN_RESPONSE_TIMEOUT, request.send())
             .await
-            .context("等待歌曲 CDN 响应超时")?
-            .context("歌曲流请求失败")?;
+            .context(t!("cache.cdn_timeout"))?
+            .context(t!("cache.stream_request_failed"))?;
         if existing_length > 0 && response.status() == StatusCode::PARTIAL_CONTENT {
             let range_start = response
                 .headers()
@@ -1100,7 +1100,7 @@ impl AudioCache {
         if existing_length == 0 || response.status() == StatusCode::OK {
             response
                 .error_for_status_ref()
-                .context("歌曲下载地址拒绝了请求")?;
+                .context(t!("cache.url_rejected"))?;
             if existing_length > 0 {
                 reset_media(path).await?;
             }
@@ -1117,10 +1117,10 @@ impl AudioCache {
                 .send(),
         )
         .await
-        .context("等待完整歌曲 CDN 响应超时")?
-        .context("重新请求完整歌曲流失败")?
+        .context(t!("cache.full_cdn_timeout"))?
+        .context(t!("cache.full_request_failed"))?
         .error_for_status()
-        .context("歌曲下载地址拒绝了完整请求")?;
+        .context(t!("cache.full_url_rejected"))?;
         reset_media(path).await?;
         Ok((response, 0))
     }
@@ -1395,8 +1395,8 @@ fn open_validated_encrypted_file(
     length: u64,
     format: EncryptedFormat,
 ) -> Result<EncryptedSource> {
-    let file = File::open(path).context("无法打开 QQ 音乐加密缓存进行验证")?;
-    let cipher = QmcCipher::from_ekey(ekey).map_err(|_| anyhow!("QQ 音乐 ekey 无效"))?;
+    let file = File::open(path).context(t!("cache.encrypted_verify_open_failed"))?;
+    let cipher = QmcCipher::from_ekey(ekey).map_err(|_| anyhow!(t!("cache.invalid_ekey")))?;
     validate_decrypted_source(
         DecryptReader::new(BufReader::new(file), cipher, length),
         format,
@@ -1410,10 +1410,10 @@ fn validate_decrypted_source<R: Read + Seek>(
     let mut signature = [0_u8; 4];
     source
         .read_exact(&mut signature)
-        .context("读取 QQ 音乐加密音频解密头失败")?;
+        .context(t!("cache.encrypted_header_failed"))?;
     source
         .seek(SeekFrom::Start(0))
-        .context("重置 QQ 音乐加密音频解密流失败")?;
+        .context(t!("cache.encrypted_reset_failed"))?;
     let expected = format.magic();
     if signature != expected {
         return Err(anyhow::Error::new(EncryptedCacheMismatch));
@@ -1427,10 +1427,10 @@ async fn read_metadata(path: &Path) -> Option<CacheMetadata> {
 }
 
 async fn write_metadata(path: &Path, metadata: &CacheMetadata) -> Result<()> {
-    let bytes = serde_json::to_vec(metadata).context("无法序列化歌曲缓存信息")?;
+    let bytes = serde_json::to_vec(metadata).context(t!("cache.metadata_serialize_failed"))?;
     tokio::fs::write(path, bytes)
         .await
-        .context("无法保存歌曲缓存信息")
+        .context(t!("cache.metadata_save_failed"))
 }
 
 async fn reset_media(path: &Path) -> Result<()> {
@@ -1440,8 +1440,8 @@ async fn reset_media(path: &Path) -> Result<()> {
         .truncate(true)
         .open(path)
         .await
-        .context("无法重置过期的歌曲缓存")?;
-    file.sync_data().await.context("无法同步歌曲缓存")?;
+        .context(t!("cache.reset_stale_failed"))?;
+    file.sync_data().await.context(t!("cache.sync_failed"))?;
     Ok(())
 }
 
@@ -1456,11 +1456,11 @@ async fn rebuild_cache_index(root: &Path) -> Result<HashMap<String, CacheIndexEn
     let mut entries = HashMap::new();
     let mut directory = tokio::fs::read_dir(root)
         .await
-        .context("无法扫描歌曲缓存目录")?;
+        .context(t!("cache.scan_failed"))?;
     while let Some(entry) = directory
         .next_entry()
         .await
-        .context("无法读取歌曲缓存目录项")?
+        .context(t!("cache.scan_entry_failed"))?
     {
         let path = entry.path();
         if path.extension().and_then(|extension| extension.to_str()) != Some("media") {
@@ -1579,7 +1579,7 @@ impl ResumeSource {
                 Err(error) => last_error = Some(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| io::Error::other("没有可用的音频 CDN 节点")))
+        Err(last_error.unwrap_or_else(|| io::Error::other(t!("cache.no_cdn_node"))))
     }
 
     async fn request_range_from(
@@ -1599,13 +1599,13 @@ impl ResumeSource {
         }
         let response = tokio::time::timeout(CDN_RESPONSE_TIMEOUT, request.send())
             .await
-            .map_err(|_| io::Error::other("等待音频 CDN Range 响应超时"))?
-            .map_err(|error| io::Error::other(format!("音频 Range 请求失败：{error}")))?;
+            .map_err(|_| io::Error::other(t!("cache.range_timeout")))?
+            .map_err(|error| io::Error::other(t!("cache.range_failed", error = error)))?;
 
         if response.status() != StatusCode::PARTIAL_CONTENT {
-            return Err(io::Error::other(format!(
-                "音频服务器没有接受 Range 请求（HTTP {}）",
-                response.status()
+            return Err(io::Error::other(t!(
+                "cache.range_not_accepted",
+                status = response.status()
             )));
         }
         let response_start = response
@@ -1615,8 +1615,10 @@ impl ResumeSource {
             .and_then(parse_content_range)
             .map(|range| range.start);
         if response_start != Some(expected_start) {
-            return Err(io::Error::other(format!(
-                "音频服务器返回了错误的 Range 起点：期望 {expected_start}，实际 {response_start:?}"
+            return Err(io::Error::other(t!(
+                "cache.range_wrong_start",
+                expected = expected_start,
+                actual = format!("{response_start:?}")
             )));
         }
 

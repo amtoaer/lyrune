@@ -70,21 +70,20 @@ impl QqQuickLogin {
                 break;
             }
         }
-        let (port, data) =
-            response.context("未检测到 QQ 快捷登录服务，请先启动并登录 Linux QQ 后重试")?;
+        let (port, data) = response.context(t!("quick.service_missing"))?;
         let accounts = data
             .into_iter()
             .map(|account| {
                 let uin = match &account["uin"] {
-                    Value::String(uin) => uin.parse().context("QQ 账号格式无效")?,
-                    value => value.as_u64().context("QQ 账号格式无效")?,
+                    Value::String(uin) => uin.parse().context(t!("quick.invalid_account"))?,
+                    value => value.as_u64().context(t!("quick.invalid_account"))?,
                 };
-                ensure!(uin > 0, "QQ 账号格式无效");
+                ensure!(uin > 0, t!("quick.invalid_account"));
                 Ok(QqAccount {
                     uin,
                     nickname: account["nickname"]
                         .as_str()
-                        .context("QQ 账号昵称格式无效")?
+                        .context(t!("quick.invalid_nickname"))?
                         .to_owned(),
                 })
             })
@@ -104,7 +103,7 @@ impl QqQuickLogin {
     pub async fn login(&self, uin: u64) -> Result<QqCredential> {
         ensure!(
             self.accounts.iter().any(|account| account.uin == uin),
-            "请选择检测到的 QQ 账号"
+            t!("quick.select_account")
         );
         let response = self
             .session
@@ -139,13 +138,15 @@ impl QqQuickLogin {
         }) & 0x7fff_ffff;
         let ticket: Value = parse_jsonp(&response.text().await?, "ptui_getst_CB")?;
         let ticket_uin = match &ticket["uin"] {
-            Value::String(uin) => uin.parse().context("QQ 授权账号格式无效")?,
-            value => value.as_u64().context("QQ 授权账号格式无效")?,
+            Value::String(uin) => uin.parse().context(t!("quick.invalid_auth_account"))?,
+            value => value.as_u64().context(t!("quick.invalid_auth_account"))?,
         };
-        ensure!(ticket_uin == uin, "QQ 返回的授权账号与所选账号不一致");
+        ensure!(ticket_uin == uin, t!("quick.account_mismatch"));
         let key_index = match ticket.get("keyindex") {
-            Some(Value::String(index)) => index.parse().context("QQ 授权票据索引无效")?,
-            Some(index) => index.as_u64().context("QQ 授权票据索引无效")?,
+            Some(Value::String(index)) => {
+                index.parse().context(t!("quick.invalid_ticket_index"))?
+            }
+            Some(index) => index.as_u64().context(t!("quick.invalid_ticket_index"))?,
             None => 9,
         };
         let response = self
@@ -177,18 +178,22 @@ fn parse_jsonp<T: DeserializeOwned>(body: &str, callback: &str) -> Result<T> {
     let body = body.trim().trim_end_matches(';').trim_end();
     let prefix = format!("{callback}(");
     let payload = if let Some(payload) = body.strip_prefix(&prefix) {
-        payload.strip_suffix(')').context("QQ 服务响应格式无效")?
+        payload
+            .strip_suffix(')')
+            .context(t!("quick.invalid_service_response"))?
     } else {
-        let (assignment, call) = body.rsplit_once(';').context("QQ 服务响应格式无效")?;
+        let (assignment, call) = body
+            .rsplit_once(';')
+            .context(t!("quick.invalid_service_response"))?;
         let (variable, payload) = assignment
             .trim()
             .strip_prefix("var ")
-            .context("QQ 服务响应格式无效")?
+            .context(t!("quick.invalid_service_response"))?
             .split_once('=')
-            .context("QQ 服务响应格式无效")?;
+            .context(t!("quick.invalid_service_response"))?;
         ensure!(
             call.trim() == format!("{callback}({})", variable.trim()),
-            "QQ 服务响应格式无效"
+            t!("quick.invalid_service_response")
         );
         payload
     };
@@ -199,29 +204,26 @@ fn parse_jsonp<T: DeserializeOwned>(body: &str, callback: &str) -> Result<T> {
     } else {
         payload.to_owned()
     };
-    serde_json::from_str(&payload).context("无法解析 QQ 服务响应")
+    serde_json::from_str(&payload).context(t!("quick.parse_service_failed"))
 }
 
 fn parse_qlogin(body: &str) -> Result<Url> {
     let args = body
         .trim()
         .strip_prefix("ptui_qlogin_CB(")
-        .context("QQ 快捷授权响应格式无效")?;
+        .context(t!("quick.invalid_auth_response"))?;
     let mut args = args.split('\'');
     ensure!(
         args.next().is_some_and(|prefix| prefix.trim().is_empty()),
-        "QQ 快捷授权响应格式无效"
+        t!("quick.invalid_auth_response")
     );
-    let status = args.next().context("QQ 快捷授权响应格式无效")?;
-    ensure!(
-        status == "0",
-        "QQ 快捷授权失败（错误码 {status}），请重新检测账号或使用扫码登录"
-    );
+    let status = args.next().context(t!("quick.invalid_auth_response"))?;
+    ensure!(status == "0", t!("quick.auth_failed", status = status));
     ensure!(
         args.next().is_some_and(|separator| separator.trim() == ","),
-        "QQ 快捷授权响应格式无效"
+        t!("quick.invalid_auth_response")
     );
-    parse_redirect(args.next().context("QQ 未返回快捷授权地址")?)
+    parse_redirect(args.next().context(t!("quick.missing_redirect"))?)
 }
 
 #[cfg(test)]

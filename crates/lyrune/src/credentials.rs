@@ -8,32 +8,35 @@ pub struct CredentialStore;
 
 impl CredentialStore {
     pub fn load() -> Result<Option<QqCredential>> {
-        let entry = keyring::Entry::new(SERVICE, ACCOUNT).context("无法连接系统钥匙串")?;
+        let entry =
+            keyring::Entry::new(SERVICE, ACCOUNT).context(t!("credentials.connect_failed"))?;
 
         let serialized = match entry.get_password() {
             Ok(value) => value,
             Err(keyring::Error::NoEntry) => return Ok(None),
-            Err(error) => return Err(error).context("无法读取系统钥匙串"),
+            Err(error) => return Err(error).context(t!("credentials.read_failed")),
         };
 
         serde_json::from_str(&serialized)
             .map(Some)
-            .context("系统钥匙串中的 QQ 音乐凭据格式无效")
+            .context(t!("credentials.invalid"))
     }
 
     pub fn save(credential: &QqCredential) -> Result<()> {
-        let serialized = serde_json::to_string(credential).context("无法序列化 QQ 音乐凭据")?;
+        let serialized =
+            serde_json::to_string(credential).context(t!("credentials.serialize_failed"))?;
         keyring::Entry::new(SERVICE, ACCOUNT)
-            .context("无法连接系统钥匙串")?
+            .context(t!("credentials.connect_failed"))?
             .set_password(&serialized)
-            .context("无法写入系统钥匙串")
+            .context(t!("credentials.write_failed"))
     }
 
     pub fn delete() -> Result<()> {
-        let entry = keyring::Entry::new(SERVICE, ACCOUNT).context("无法连接系统钥匙串")?;
+        let entry =
+            keyring::Entry::new(SERVICE, ACCOUNT).context(t!("credentials.connect_failed"))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(error).context("无法删除系统钥匙串中的凭据"),
+            Err(error) => Err(error).context(t!("credentials.delete_failed")),
         }
     }
 }

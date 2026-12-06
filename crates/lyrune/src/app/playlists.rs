@@ -58,7 +58,7 @@ pub(super) async fn request_playlist_page(
 ) -> anyhow::Result<PlaylistPage> {
     let account_id = credential
         .snapshot()
-        .context("QQ 音乐登录凭据已注销")?
+        .context(t!("playlists.credential_revoked"))?
         .music_id;
     let key = PlaylistPageKey {
         account_id,
@@ -72,7 +72,7 @@ pub(super) async fn request_playlist_page(
                 client.playlist_page(&credential, &playlist, offset, PAGE_SIZE),
             )
             .await
-            .context("QQ 音乐歌单分页请求等待超过 30 秒")?
+            .context(t!("playlists.page_timeout"))?
         })
         .await
 }
@@ -108,7 +108,7 @@ impl BrowserView {
             return;
         }
         let Some(client) = self.protocol_client.clone() else {
-            self.notify_error("QQ 音乐客户端不可用", cx);
+            self.notify_error(t!("common.client_unavailable"), cx);
             cx.notify();
             return;
         };
@@ -124,7 +124,7 @@ impl BrowserView {
                 )
             })
             .await
-            .context("QQ 音乐用户资料和歌单请求等待超过 30 秒")?
+            .context(t!("playlists.profile_timeout"))?
         });
 
         cx.spawn(async move |this, cx| {
@@ -147,7 +147,10 @@ impl BrowserView {
                         this.apply_library(account_id, profile, playlists, force_refresh, cx);
                     }
                     Err(error) => {
-                        this.notify_error(format!("加载 QQ 音乐资料失败：{error:#}"), cx);
+                        this.notify_error(
+                            t!("playlists.profile_failed", error = format!("{error:#}")),
+                            cx,
+                        );
                         cx.notify();
                     }
                 }
@@ -441,7 +444,7 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.notify_error("QQ 音乐客户端不可用", cx);
+            self.notify_error(t!("common.client_unavailable"), cx);
             cx.notify();
             return;
         };
@@ -494,7 +497,9 @@ impl BrowserView {
                         );
                         None
                     }
-                    Err(error) => Some(format!("加载歌单失败：{error:#}")),
+                    Err(error) => {
+                        Some(t!("playlists.load_failed", error = format!("{error:#}")).into_owned())
+                    }
                 };
                 let snapshot =
                     active.then(|| (state.playlist.clone(), state.tracks.clone(), state.has_more));
@@ -632,7 +637,10 @@ impl BrowserView {
                             .track()
                             .is_some_and(|track| track.mid == mid)
                         {
-                            this.notify_error(format!("读取当前歌曲的喜欢状态失败：{error:#}"), cx);
+                            this.notify_error(
+                                t!("playlists.liked_state_failed", error = format!("{error:#}")),
+                                cx,
+                            );
                         }
                     }
                 }
@@ -673,15 +681,12 @@ impl BrowserView {
             return;
         };
         let Some(client) = self.protocol_client.clone() else {
-            self.notify_error("QQ 音乐客户端不可用", cx);
+            self.notify_error(t!("common.client_unavailable"), cx);
             cx.notify();
             return;
         };
         if track.song_id.is_none() {
-            self.notify_error(
-                format!("歌曲“{}”缺少数字 ID，暂时无法修改喜欢状态", track.title),
-                cx,
-            );
+            self.notify_error(t!("playlists.missing_song_id", title = track.title), cx);
             cx.notify();
             return;
         }
@@ -717,15 +722,13 @@ impl BrowserView {
                                 this.liked_tracks.remove(&mid);
                             }
                         }
+                        let error = format!("{error:#}");
                         this.notify_error(
-                            format!(
-                                "{}失败：{error:#}",
-                                if liked {
-                                    "喜欢歌曲"
-                                } else {
-                                    "取消喜欢"
-                                }
-                            ),
+                            if liked {
+                                t!("playlists.like_failed", error = error)
+                            } else {
+                                t!("playlists.unlike_failed", error = error)
+                            },
                             cx,
                         );
                     }
@@ -804,7 +807,7 @@ impl BrowserView {
                 .items_center()
                 .justify_center()
                 .text_color(theme.muted_foreground)
-                .child("从左侧选择一个歌单")
+                .child(t!("playlists.select_hint"))
                 .into_any_element();
         };
         let cover_size = if narrow {
@@ -926,10 +929,10 @@ impl BrowserView {
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(match &playlist.id {
-                                            UserPlaylistId::Artist { .. } => "歌手",
-                                            UserPlaylistId::Album { .. } => "专辑",
-                                            UserPlaylistId::Chart { .. } => "排行榜",
-                                            _ => "歌单",
+                                            UserPlaylistId::Artist { .. } => t!("common.artist"),
+                                            UserPlaylistId::Album { .. } => t!("common.album"),
+                                            UserPlaylistId::Chart { .. } => t!("common.charts"),
+                                            _ => t!("common.playlist"),
                                         }),
                                 ),
                             )
@@ -977,9 +980,12 @@ impl BrowserView {
                                             .font_normal()
                                             .text_color(theme.secondary_foreground)
                                             .child(format!(
-                                                "{}{} 首歌曲",
+                                                "{}{}",
                                                 if has_metadata { "· " } else { "" },
-                                                playlist.track_count
+                                                t!(
+                                                    "common.track_count",
+                                                    count = playlist.track_count
+                                                )
                                             )),
                                     ),
                             )
@@ -1004,7 +1010,7 @@ impl BrowserView {
                                                         .primary_foreground,
                                                     px(17.),
                                                 ))
-                                                .child("播放全部"),
+                                                .child(t!("common.play_all")),
                                         )
                                         .when(!has_tracks, |button| button.bg(theme.button_primary))
                                         .disabled(!has_tracks)
@@ -1034,7 +1040,7 @@ impl BrowserView {
                 .child(self.render_artist_collection_header(
                     Some(&playlist.title),
                     playlist.cover_url.clone(),
-                    "歌曲",
+                    t!("common.songs").into(),
                     scale_factor,
                     cx,
                 ))

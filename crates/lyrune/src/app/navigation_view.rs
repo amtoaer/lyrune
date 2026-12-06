@@ -16,11 +16,13 @@ use crate::{
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
     library::PlaylistListDelegate,
+    settings::HomeEntry,
 };
 
 #[derive(PartialEq)]
 pub(super) struct NavigationInput {
     pub(super) home_selected: bool,
+    pub(super) show_home_button: bool,
     pub(super) can_navigate_back: bool,
     pub(super) can_navigate_forward: bool,
     pub(super) account_menu_open: bool,
@@ -64,6 +66,7 @@ impl NavigationView {
             search_input,
             input: NavigationInput {
                 home_selected: true,
+                show_home_button: true,
                 can_navigate_back: false,
                 can_navigate_forward: false,
                 account_menu_open: false,
@@ -85,7 +88,7 @@ impl NavigationView {
             .profile
             .as_ref()
             .map(|profile| profile.nickname.clone())
-            .unwrap_or_else(|| "QQ 音乐用户".to_owned());
+            .unwrap_or_else(|| t!("common.default_user").into_owned());
         let mut avatar = Avatar::new().name(name.clone()).with_size(px(38.));
         if let Some(url) = self
             .account
@@ -142,7 +145,7 @@ impl NavigationView {
                                                 theme.secondary_foreground,
                                                 px(18.),
                                             ))
-                                            .child("设置"),
+                                            .child(t!("nav.settings")),
                                     )
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         cx.emit(NavigationAction::Settings)
@@ -156,7 +159,7 @@ impl NavigationView {
                                     .pt_2()
                                     .child(
                                         Button::new("logout")
-                                            .label("退出登录")
+                                            .label(t!("nav.logout"))
                                             .outline()
                                             .w_full()
                                             .h(px(44.))
@@ -192,6 +195,7 @@ impl Render for NavigationView {
             px(480.)
         };
         let home_selected = self.input.home_selected;
+        let show_home_button = self.input.show_home_button;
         let can_navigate_back = self.input.can_navigate_back;
         let can_navigate_forward = self.input.can_navigate_forward;
         let history_navigation = h_flex()
@@ -202,7 +206,7 @@ impl Render for NavigationView {
                     .rounded(px(999.))
                     .size(px(44.))
                     .p_0()
-                    .tooltip("返回")
+                    .tooltip(t!("nav.back"))
                     .disabled(!can_navigate_back)
                     .child(media_icon_hsla(
                         MediaIcon::Back,
@@ -221,7 +225,7 @@ impl Render for NavigationView {
                     .rounded(px(999.))
                     .size(px(44.))
                     .p_0()
-                    .tooltip("前进")
+                    .tooltip(t!("nav.forward"))
                     .disabled(!can_navigate_forward)
                     .child(media_icon_hsla(
                         MediaIcon::Forward,
@@ -239,24 +243,26 @@ impl Render for NavigationView {
             .when(client_decorations, |this| {
                 this.flex_1().min_w_0().justify_center()
             })
-            .child(
-                Button::new("home")
-                    .ghost()
-                    .rounded(px(999.))
-                    .size(px(44.))
-                    .p_0()
-                    .tooltip("主页")
-                    .child(media_icon_hsla(
-                        MediaIcon::Home,
-                        if home_selected {
-                            theme.primary
-                        } else {
-                            theme.secondary_foreground
-                        },
-                        px(24.),
-                    ))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigationAction::Home))),
-            )
+            .when(show_home_button, |this| {
+                this.child(
+                    Button::new("home")
+                        .ghost()
+                        .rounded(px(999.))
+                        .size(px(44.))
+                        .p_0()
+                        .tooltip(t!("nav.home"))
+                        .child(media_icon_hsla(
+                            MediaIcon::Home,
+                            if home_selected {
+                                theme.primary
+                            } else {
+                                theme.secondary_foreground
+                            },
+                            px(24.),
+                        ))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigationAction::Home))),
+                )
+            })
             .child(
                 div()
                     .id("search-input")
@@ -272,7 +278,7 @@ impl Render for NavigationView {
                             .border_2()
                             .rounded(px(999.))
                             .text_size(theme.font_size)
-                            .aria_label("搜索")
+                            .aria_label(t!("nav.search"))
                             .prefix(media_icon_hsla(
                                 MediaIcon::Search,
                                 theme.muted_foreground,
@@ -328,6 +334,7 @@ impl Render for NavigationView {
 }
 
 pub(super) struct SelectPlaylist(pub(super) usize);
+pub(super) struct GoHome;
 pub(super) struct SidebarView {
     preferences: Entity<Preferences>,
     playlist_list: Entity<ListState<PlaylistListDelegate>>,
@@ -335,6 +342,7 @@ pub(super) struct SidebarView {
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<SelectPlaylist> for SidebarView {}
+impl EventEmitter<GoHome> for SidebarView {}
 impl SidebarView {
     pub(super) fn new(
         preferences: Entity<Preferences>,
@@ -379,8 +387,10 @@ impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
+        let logo_is_home = self.preferences.read(cx).settings.home_entry == HomeEntry::Logo;
         let logo = h_flex()
             .id("window-drag-logo")
+            .debug_selector(|| "sidebar-logo".into())
             .h(px(64.))
             .mb_2()
             .px_5()
@@ -397,7 +407,11 @@ impl Render for SidebarView {
                             .child("QQ Music Player"),
                     ),
             )
-            .when(client_decorations, |logo| self.window_drag_region(logo, cx));
+            .when(client_decorations, |logo| self.window_drag_region(logo, cx))
+            .when(logo_is_home, |logo| {
+                logo.cursor_pointer()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(GoHome)))
+            });
         v_flex()
             .w_full()
             .h_full()
@@ -424,12 +438,12 @@ impl Render for SidebarView {
                         .child(
                             v_flex()
                                 .gap_0p5()
-                                .child(div().font_semibold().child("音乐库"))
+                                .child(div().font_semibold().child(t!("nav.library")))
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
-                                        .child("你的 QQ 音乐歌单"),
+                                        .child(t!("nav.library_subtitle")),
                                 ),
                         ),
                 ),

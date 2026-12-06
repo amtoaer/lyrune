@@ -28,7 +28,7 @@ impl ProtocolClient {
             credential.encrypted_uin = self
                 .fetch_encrypted_uin(&credential)
                 .await
-                .context("无法补全“已点赞的歌曲”所需的用户标识")?;
+                .context(t!("library.liked_user_id"))?;
         }
         Ok(credential)
     }
@@ -104,7 +104,7 @@ impl ProtocolClient {
                 find_string_recursively(profile, &["nickname", "nick", "userName"])
                     .filter(|value| !value.trim().is_empty())
             })
-            .unwrap_or_else(|| "QQ 音乐用户".to_owned());
+            .unwrap_or_else(|| t!("library.default_nickname").into_owned());
         let avatar_url = profiles
             .into_iter()
             .flatten()
@@ -153,7 +153,7 @@ impl ProtocolClient {
         let liked_data = self
             .playlist_data(credential, &UserPlaylistId::Liked, 0, 1)
             .await
-            .context("无法读取“已点赞的歌曲”概要")?;
+            .context(t!("library.liked_summary_failed"))?;
         let mut liked = playlist_from_detail(&liked_data, UserPlaylist::liked());
         liked.track_count =
             integer_field(&liked_data, &["total_song_num", "total"]).unwrap_or_default();
@@ -168,7 +168,7 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载用户创建的 QQ 音乐歌单")?;
+            .context(t!("library.created_failed"))?;
         let created = find_array_recursively(&created_data, &["v_playlist", "playlist"])
             .map(Vec::as_slice)
             .unwrap_or_default()
@@ -193,7 +193,7 @@ impl ProtocolClient {
                     None,
                 )
                 .await
-                .context("无法加载用户收藏的 QQ 音乐歌单")?;
+                .context(t!("library.favorite_failed"))?;
             let page = find_array_recursively(&data, &["v_list", "playlist"])
                 .map(Vec::as_slice)
                 .unwrap_or_default();
@@ -236,7 +236,7 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载 QQ 音乐推荐歌单")?;
+            .context(t!("library.recommended_failed"))?;
         parse_recommended_playlist_page(&data, offset)
     }
 
@@ -260,9 +260,9 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载 QQ 音乐专属雷达")?;
+            .context(t!("library.radar_failed"))?;
         let tracks = recommendation_tracks(&data, &["VecSongs", "vecSongs"])
-            .context("QQ 音乐专属雷达数据格式发生了变化")?;
+            .context(t!("library.radar_changed"))?;
         let has_more =
             bool_field(&data, &["HasMore", "hasMore", "has_more"]).unwrap_or(!tracks.is_empty());
         Ok(RadarTrackPage {
@@ -292,9 +292,8 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .context("无法加载 QQ 音乐猜你喜欢")?;
-        recommendation_tracks(&data, &["Tracks", "tracks"])
-            .context("QQ 音乐猜你喜欢数据格式发生了变化")
+            .context(t!("library.guess_failed"))?;
+        recommendation_tracks(&data, &["Tracks", "tracks"]).context(t!("library.guess_changed"))
     }
 
     pub async fn playlist_page(
@@ -312,7 +311,7 @@ impl ProtocolClient {
                     "music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo",
                     json!({ "dirid": 202, "optype": 3, "tag": 1, "userinfo": 0, "pic_dpi": 300 }),
                     credential, None,
-                ).await.context("无法加载 QQ 音乐每日 30 首")?;
+                ).await.context(t!("library.daily_failed"))?;
                 return parse_daily_page(data, playlist);
             }
             UserPlaylistId::Chart { top_id, period } => {
@@ -351,17 +350,17 @@ impl ProtocolClient {
                 .await
             }
             UserPlaylistId::Search { .. } => {
-                bail!("搜索播放队列只能从本地缓存恢复")
+                bail!(t!("library.search_queue_local"))
             }
             UserPlaylistId::Recommendation { .. } => {
-                bail!("推荐播放队列不使用歌单详情接口")
+                bail!(t!("library.recommendation_no_detail"))
             }
             _ => {
                 self.playlist_data(credential, &playlist.id, offset, limit)
                     .await
             }
         }
-        .with_context(|| format!("无法加载 QQ 音乐媒体集合“{}”", playlist.title))?;
+        .with_context(|| t!("library.collection_failed", title = playlist.title))?;
         parse_playlist_page(&data, playlist, offset)
     }
 
@@ -375,8 +374,8 @@ impl ProtocolClient {
                 None,
             )
             .await
-            .with_context(|| format!("无法读取歌曲 {mid} 的喜欢状态"))?;
-        parse_track_liked(&data, mid).context("QQ 音乐喜欢状态响应格式发生了变化")
+            .with_context(|| t!("library.liked_state_failed", mid = mid))?;
+        parse_track_liked(&data, mid).context(t!("library.liked_state_changed"))
     }
 
     pub async fn set_track_liked(
@@ -387,7 +386,7 @@ impl ProtocolClient {
     ) -> Result<()> {
         let song_id = track
             .song_id
-            .with_context(|| format!("歌曲“{}”缺少数字 ID，无法修改喜欢状态", track.title))?;
+            .with_context(|| t!("library.missing_song_id", title = track.title))?;
         let method = if liked { "AddSonglist" } else { "DelSonglist" };
         let data = self
             .call(
@@ -405,15 +404,15 @@ impl ProtocolClient {
             )
             .await
             .with_context(|| {
-                format!(
-                    "无法{}歌曲“{}”",
-                    if liked { "喜欢" } else { "取消喜欢" },
-                    track.title
-                )
+                if liked {
+                    t!("library.like_failed", title = track.title)
+                } else {
+                    t!("library.unlike_failed", title = track.title)
+                }
             })?;
         let ret_code = integer_field(&data, &["retCode", "ret_code"]).unwrap_or_default();
         if ret_code != 0 {
-            bail!("QQ 音乐歌单写入接口返回错误码 {ret_code}");
+            bail!(t!("library.write_error_code", code = ret_code));
         }
         Ok(())
     }
@@ -438,7 +437,7 @@ impl ProtocolClient {
             | UserPlaylistId::Album { .. }
             | UserPlaylistId::Search { .. }
             | UserPlaylistId::Recommendation { .. } => {
-                bail!("该媒体集合不使用歌单详情接口")
+                bail!(t!("library.collection_no_detail"))
             }
         };
         let mut param = json!({
@@ -472,7 +471,7 @@ impl ProtocolClient {
         let response = self.fetch_legacy_profile(credential).await?;
         find_string_recursively(&response, &["encryptUin", "encrypt_uin"])
             .filter(|value| !value.trim().is_empty())
-            .context("QQ 音乐用户资料没有包含加密用户标识")
+            .context(t!("library.missing_encrypted_uin"))
     }
 
     async fn fetch_legacy_profile(&self, credential: &QqCredential) -> Result<Value> {
@@ -492,12 +491,12 @@ impl ProtocolClient {
             ])
             .send()
             .await
-            .context("QQ 音乐用户资料请求失败")?
+            .context(t!("library.profile_request_failed"))?
             .error_for_status()
-            .context("QQ 音乐用户资料接口拒绝了请求")?
+            .context(t!("library.profile_rejected"))?
             .json::<Value>()
             .await
-            .context("QQ 音乐用户资料不是有效 JSON")
+            .context(t!("library.profile_invalid_json"))
     }
 }
 
@@ -511,14 +510,16 @@ fn parse_daily_page(data: Value, playlist: &UserPlaylist) -> Result<PlaylistPage
         #[serde(default)]
         songlist: Vec<Value>,
     }
-    let data: DailySongs = serde_json::from_value(data).context("每日 30 首响应格式无效")?;
+    let data: DailySongs = serde_json::from_value(data).context(t!("library.daily_invalid"))?;
     ensure!(
         data.code == 0 && data.subcode == 0,
-        "每日 30 首返回错误码 {} / {}",
-        data.code,
-        data.subcode
+        t!(
+            "library.daily_error_code",
+            code = data.code,
+            subcode = data.subcode
+        )
     );
-    ensure!(!data.songlist.is_empty(), "QQ 音乐尚未返回今日推荐歌曲");
+    ensure!(!data.songlist.is_empty(), t!("library.daily_empty"));
     let tracks = data
         .songlist
         .iter()
@@ -553,7 +554,7 @@ fn parse_playlist_page(data: &Value, playlist: &UserPlaylist, offset: u64) -> Re
         })
         .map(parse_track)
         .collect::<Result<Vec<_>>>()
-        .with_context(|| format!("QQ 音乐歌单“{}”的数据格式发生了变化", playlist.title))?;
+        .with_context(|| t!("library.playlist_changed", title = playlist.title))?;
     let total = integer_field(data, &["total_song_num", "total", "totalNum", "total_num"])
         .unwrap_or_else(|| offset.saturating_add(songs.len() as u64));
     let next_offset = offset.saturating_add(songs.len() as u64);
@@ -583,10 +584,10 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
         .unwrap_or(value);
     let mid = string_field(value, &["mid", "songmid"])
         .filter(|value| !value.is_empty())
-        .context("歌曲缺少 mid")?;
+        .context(t!("library.track_missing_mid"))?;
     let title = string_field(value, &["title", "name"])
         .filter(|value| !value.is_empty())
-        .context("歌曲缺少标题")?;
+        .context(t!("library.track_missing_title"))?;
 
     let file = value.get("file").unwrap_or(&Value::Null);
     let media_mid =
@@ -668,7 +669,8 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
 }
 
 fn recommendation_tracks(data: &Value, keys: &[&str]) -> Result<Vec<Track>> {
-    let values = find_array_recursively(data, keys).context("推荐结果缺少歌曲列表")?;
+    let values =
+        find_array_recursively(data, keys).context(t!("library.recommendation_missing_tracks"))?;
     values.iter().map(parse_track).collect()
 }
 
@@ -690,7 +692,7 @@ fn parse_recommended_playlist_page(data: &Value, offset: u64) -> Result<SearchPa
     let entries = data
         .get("List")
         .and_then(Value::as_array)
-        .context("推荐歌单结果缺少 List")?;
+        .context(t!("library.recommended_missing_list"))?;
     let mut seen = HashSet::new();
     let items = entries
         .iter()
@@ -899,7 +901,7 @@ mod tests {
             0,
         )
         .unwrap_err();
-        assert!(format!("{error:#}").ends_with("歌曲缺少标题"));
+        assert!(format!("{error:#}").ends_with("Track is missing a title"));
         assert!(parse_track(&json!({"mid": null, "songmid": "other", "title": "Song"})).is_err());
     }
 

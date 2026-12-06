@@ -1,5 +1,10 @@
 //! Lyrune 内部使用的 QQ 音乐协议与登录实现。
 
+#[macro_use]
+extern crate rust_i18n;
+
+i18n!("locales", fallback = "zh-CN");
+
 mod account;
 mod client;
 mod error;

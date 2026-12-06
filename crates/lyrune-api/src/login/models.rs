@@ -209,16 +209,16 @@ impl LoginInfoResponse {
 
 fn login_server_error(code: i64, data: &TLoginInfoData) -> LoginError {
     let known_detail = match code {
-        1000 | 104_400 | 104_401 => "登录授权已过期，请重新登录",
-        20_261 => "登录参数无效，请重新发起登录",
-        20_271 => "验证码错误或已经使用",
-        20_272 => "账号绑定状态异常",
-        20_274 => "账号尚未完成必要绑定",
-        20_277 | 20_278 => "账号登录受到限制，请在 QQ 音乐官方客户端中检查账号状态",
-        20_279 => "登录设备数量已达上限，请在 QQ 音乐官方客户端的设备管理中移除旧设备后重试",
-        20_450 => "账号已被封禁，请在 QQ 音乐官方客户端中检查账号状态",
-        104_604 => "登录操作过于频繁，请稍后再试",
-        _ => "QQ 音乐拒绝了登录请求",
+        1000 | 104_400 | 104_401 => t!("login.code.expired"),
+        20_261 => t!("login.code.invalid_params"),
+        20_271 => t!("login.code.captcha_invalid"),
+        20_272 => t!("login.code.binding_abnormal"),
+        20_274 => t!("login.code.binding_incomplete"),
+        20_277 | 20_278 => t!("login.code.restricted"),
+        20_279 => t!("login.code.device_limit"),
+        20_450 => t!("login.code.banned"),
+        104_604 => t!("login.code.too_frequent"),
+        _ => t!("login.code.rejected"),
     };
     let server_detail = [
         data.error_message.as_str(),
@@ -230,12 +230,17 @@ fn login_server_error(code: i64, data: &TLoginInfoData) -> LoginError {
     .map(str::trim)
     .find(|detail| !detail.is_empty() && *detail != known_detail);
     let mut detail = match server_detail {
-        Some(server_detail) => format!("{known_detail}（腾讯提示：{server_detail}）"),
-        None => known_detail.to_owned(),
+        Some(server_detail) => t!(
+            "login.server_hint",
+            detail = known_detail,
+            hint = server_detail
+        )
+        .into_owned(),
+        None => known_detail.into_owned(),
     };
     let feedback_url = data.feedback_url.trim();
     if feedback_url.starts_with("https://") || feedback_url.starts_with("http://") {
-        detail.push_str("；处理链接：");
+        detail.push_str(&t!("login.feedback_link"));
         detail.push_str(feedback_url);
     }
     LoginError::TencentLoginServerError { code, detail }
@@ -310,7 +315,7 @@ mod tests {
         ));
         assert_eq!(
             error.to_string(),
-            "QQ 音乐登录失败（错误码 1000）：登录授权已过期，请重新登录"
+            "QQ Music sign-in failed (error code 1000): Sign-in authorization has expired. Please sign in again."
         );
     }
 
@@ -327,7 +332,7 @@ mod tests {
         let error = response.into_token().expect_err("login should fail");
         assert_eq!(
             error.to_string(),
-            "QQ 音乐登录失败（错误码 20279）：登录设备数量已达上限，请在 QQ 音乐官方客户端的设备管理中移除旧设备后重试"
+            "QQ Music sign-in failed (error code 20279): The device limit has been reached. Remove old devices in the official QQ Music app's device management, then try again."
         );
     }
 }

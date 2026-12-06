@@ -72,7 +72,7 @@ impl Default for Account {
             profile: None,
             qr_image: None,
             generation: 0,
-            message: "正在读取已保存的登录状态…".to_owned(),
+            message: t!("account.reading_saved").into_owned(),
             client: None,
             client_guid: String::new(),
             login_method: LoginMethod::MusicApp,
@@ -159,7 +159,7 @@ impl Account {
         let task = RUNTIME.spawn(async move {
             tokio::task::spawn_blocking(CredentialStore::load)
                 .await
-                .context("读取凭据任务异常退出")?
+                .context(t!("account.load_task_failed"))?
         });
 
         cx.spawn(async move |this, cx| {
@@ -179,9 +179,9 @@ impl Account {
                 }
                 Err(error) => {
                     this.state = AccountState::SignedOut;
-                    cx.emit(AccountEvent::Error(format!(
-                        "无法恢复登录：{error:#}；正在加载登录二维码…"
-                    )));
+                    cx.emit(AccountEvent::Error(
+                        t!("account.restore_failed", error = format!("{error:#}")).into_owned(),
+                    ));
                     this.start_login(cx);
                 }
             });
@@ -195,7 +195,7 @@ impl Account {
         };
         if self.login_method == LoginMethod::Qq && self.qq_mode == QqLoginMode::Quick {
             self.qq_login = None;
-            self.message = "正在检测本机已登录账号…".to_owned();
+            self.message = t!("account.detecting").into_owned();
             let task = RUNTIME.spawn(QqQuickLogin::discover(self.client_guid.clone()));
             self.login_task = Some(task.abort_handle());
             cx.spawn(async move |this, cx| {
@@ -229,7 +229,7 @@ impl Account {
                     LoginEvent::QrReady(bytes) => match RUNTIME
                         .spawn_blocking(move || normalize_login_qr(&bytes))
                         .await
-                        .context("生成登录二维码任务异常退出")
+                        .context(t!("account.qr_task_failed"))
                         .and_then(|result| result)
                     {
                         Ok(bytes) => LoginEvent::QrReady(bytes),
@@ -321,7 +321,7 @@ impl Account {
         let Some(generation) = self.begin_login() else {
             return;
         };
-        self.message = "正在授权登录 QQ 音乐…".to_owned();
+        self.message = t!("account.authorizing").into_owned();
         let task = RUNTIME.spawn(async move { login.login(uin).await });
         self.login_task = Some(task.abort_handle());
         cx.spawn(async move |this, cx| {
@@ -351,7 +351,7 @@ impl Account {
             }
             LoginEvent::WaitingScan => self.message.clear(),
             LoginEvent::WaitingConfirm => {
-                self.message = "已扫码，请在手机上确认登录".to_owned();
+                self.message = t!("account.scanned").into_owned();
             }
             LoginEvent::Succeeded(credential) => {
                 self.login_task = None;
@@ -373,12 +373,14 @@ impl Account {
                 self.qr_image = None;
                 self.message =
                     if self.login_method == LoginMethod::Qq && self.qq_mode == QqLoginMode::Quick {
-                        "登录失败，请重试或重新检测账号"
+                        t!("account.quick_failed")
                     } else {
-                        "扫码登录失败，点击二维码区域重试"
+                        t!("account.qr_failed")
                     }
-                    .to_owned();
-                cx.emit(AccountEvent::Error(format!("登录失败：{error}")));
+                    .into_owned();
+                cx.emit(AccountEvent::Error(
+                    t!("account.login_failed", error = error).into_owned(),
+                ));
             }
         }
         cx.notify();
@@ -388,7 +390,7 @@ impl Account {
         let task = RUNTIME.spawn(async move {
             tokio::task::spawn_blocking(move || CredentialStore::save(&credential))
                 .await
-                .context("保存凭据任务异常退出")
+                .context(t!("account.save_task_failed"))
                 .and_then(|result| result)
         });
 
@@ -397,9 +399,9 @@ impl Account {
                 return;
             };
             let _ = this.update(cx, |_, cx| {
-                cx.emit(AccountEvent::Error(format!(
-                    "登录成功，但凭据未能保存到系统钥匙串：{error:#}"
-                )));
+                cx.emit(AccountEvent::Error(
+                    t!("account.save_failed", error = format!("{error:#}")).into_owned(),
+                ));
                 cx.notify();
             });
         })
@@ -459,7 +461,7 @@ impl Account {
                 client.validate_credential(&task_credential),
             )
             .await
-            .context("QQ 音乐登录凭据验证等待超过 30 秒")
+            .context(t!("account.validate_timeout"))
             .and_then(|result| result)
         });
 
@@ -473,9 +475,9 @@ impl Account {
                 {
                     return;
                 }
-                cx.emit(AccountEvent::Error(format!(
-                    "暂时无法验证 QQ 音乐登录凭据：{error:#}"
-                )));
+                cx.emit(AccountEvent::Error(
+                    t!("account.validate_failed", error = format!("{error:#}")).into_owned(),
+                ));
                 cx.notify();
             });
         })
@@ -524,7 +526,7 @@ impl LyruneView {
 
     fn handle_credential_rejected(&mut self, cx: &mut Context<Self>) {
         self.clear_account_session(false, cx);
-        let message = "QQ 音乐登录凭据已失效，请重新登录".to_owned();
+        let message = t!("account.credential_expired").into_owned();
         self.account.update(cx, |account, cx| {
             account.message = message.clone();
             cx.notify();
@@ -633,10 +635,10 @@ impl LyruneView {
                         .justify_between()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("本机账号")
+                        .child(t!("account.local_accounts"))
                         .child(
                             Button::new("qq-detect")
-                                .label("重新检测")
+                                .label(t!("account.redetect"))
                                 .ghost()
                                 .small()
                                 .disabled(busy)
@@ -665,7 +667,7 @@ impl LyruneView {
                         .when(accounts.is_empty(), |this| {
                             this.text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child("正在检测本机已登录账号…")
+                                .child(t!("account.detecting"))
                         })
                         .children(accounts.iter().map(|item| {
                             let uin = item.uin;
@@ -764,7 +766,7 @@ impl LyruneView {
                 )
                 .child(
                     Button::new("qq-authorize")
-                        .label("登录")
+                        .label(t!("account.sign_in"))
                         .primary()
                         .w_full()
                         .h(px(40.))
@@ -780,7 +782,7 @@ impl LyruneView {
                 )
                 .child(
                     Button::new("qq-use-qr")
-                        .label("使用 QQ 扫码")
+                        .label(t!("account.use_qq_qr"))
                         .ghost()
                         .w_full()
                         .h(px(36.))
@@ -809,9 +811,9 @@ impl LyruneView {
                     .items_center()
                     .justify_center()
                     .child(match account.state {
-                        AccountState::Restoring => "正在恢复登录…",
-                        AccountState::SigningIn => "正在生成二维码…",
-                        _ => "点击重试登录",
+                        AccountState::Restoring => t!("account.restoring"),
+                        AccountState::SigningIn => t!("account.generating_qr"),
+                        _ => t!("account.click_to_retry"),
                     })
                     .into_any_element(),
             };
@@ -846,11 +848,11 @@ impl LyruneView {
                         })
                         .child(if account.message.is_empty() {
                             match account.login_method {
-                                LoginMethod::MusicApp => "使用手机 QQ 音乐扫码",
-                                LoginMethod::Qq => "使用手机 QQ 扫码",
-                                LoginMethod::Wechat => "使用手机微信扫码",
+                                LoginMethod::MusicApp => t!("account.scan_music_app"),
+                                LoginMethod::Qq => t!("account.scan_qq"),
+                                LoginMethod::Wechat => t!("account.scan_wechat"),
                             }
-                            .to_owned()
+                            .into_owned()
                         } else {
                             account.message.clone()
                         }),
@@ -860,7 +862,7 @@ impl LyruneView {
                     |this| {
                         this.child(
                             Button::new("qq-use-quick")
-                                .label("检测本机已登录账号")
+                                .label(t!("account.detect_local"))
                                 .ghost()
                                 .w_full()
                                 .h(px(36.))
@@ -876,9 +878,17 @@ impl LyruneView {
         };
 
         let alternatives = [
-            ("music-app-login", "QQ 音乐登录", LoginMethod::MusicApp),
-            ("qq-login", "QQ 登录", LoginMethod::Qq),
-            ("wechat-login", "微信登录", LoginMethod::Wechat),
+            (
+                "music-app-login",
+                t!("account.method_music_app"),
+                LoginMethod::MusicApp,
+            ),
+            ("qq-login", t!("account.method_qq"), LoginMethod::Qq),
+            (
+                "wechat-login",
+                t!("account.method_wechat"),
+                LoginMethod::Wechat,
+            ),
         ]
         .into_iter()
         .filter(|(_, _, method)| *method != account.login_method);
@@ -906,15 +916,21 @@ impl LyruneView {
                             .items_center()
                             .gap_2()
                             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(44.)))
-                            .child(div().mt_2().text_2xl().font_bold().child("登录 Lyrune"))
+                            .child(
+                                div()
+                                    .mt_2()
+                                    .text_2xl()
+                                    .font_bold()
+                                    .child(t!("account.title")),
+                            )
                             .child(
                                 div()
                                     .text_base()
                                     .text_color(theme.foreground.opacity(0.8))
                                     .child(match account.login_method {
-                                        LoginMethod::MusicApp => "使用 QQ 音乐登录",
-                                        LoginMethod::Qq => "使用 QQ 登录",
-                                        LoginMethod::Wechat => "使用微信登录",
+                                        LoginMethod::MusicApp => t!("account.with_music_app"),
+                                        LoginMethod::Qq => t!("account.with_qq"),
+                                        LoginMethod::Wechat => t!("account.with_wechat"),
                                     }),
                             ),
                     )
@@ -965,16 +981,17 @@ impl LyruneView {
 
 fn normalize_login_qr(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let image = image::load_from_memory(bytes)
-        .context("无法读取登录二维码图像")?
+        .context(t!("account.qr_read_failed"))?
         .to_luma8();
     let mut prepared = rqrr::PreparedImage::prepare(image);
     let grids = prepared.detect_grids();
     let [grid] = grids.as_slice() else {
-        anyhow::bail!("登录图像应包含一个二维码，实际检测到 {} 个", grids.len());
+        anyhow::bail!(t!("account.qr_count", count = grids.len()));
     };
     let mut payload = Vec::new();
-    grid.decode_to(&mut payload).context("无法解码登录二维码")?;
-    let code = qrcode::QrCode::new(payload).context("无法重新生成登录二维码")?;
+    grid.decode_to(&mut payload)
+        .context(t!("account.qr_decode_failed"))?;
+    let code = qrcode::QrCode::new(payload).context(t!("account.qr_regenerate_failed"))?;
     let image = code
         .render::<image::Luma<u8>>()
         .quiet_zone(true)
@@ -983,7 +1000,7 @@ fn normalize_login_qr(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
     image
         .write_to(&mut output, image::ImageFormat::Png)
-        .context("无法编码登录二维码图像")?;
+        .context(t!("account.qr_encode_failed"))?;
     Ok(output.into_inner())
 }
 

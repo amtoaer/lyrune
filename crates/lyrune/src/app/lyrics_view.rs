@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{prelude::*, *};
-use gpui_base::motion::{Transition, transition};
+use gpui_base::animation::ease_out_cubic;
 use gpui_component::{
     ActiveTheme as _, StyledExt as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
@@ -941,7 +941,6 @@ struct BackdropSwitch {
     pending: Option<String>,
     pending_animate: bool,
     watching: bool,
-    crossfade_phase: bool,
 }
 
 impl BackdropSwitch {
@@ -981,15 +980,13 @@ impl BackdropSwitch {
         let url = self.pending.take()?;
         let animate = self.current.is_some() && self.pending_animate;
         self.previous = self.current.replace(url).filter(|_| animate);
-        if animate {
-            self.crossfade_phase = !self.crossfade_phase;
-        }
         Some(animate)
     }
 }
 
 #[derive(Clone, PartialEq)]
 struct BackdropFrame {
+    cover_opacity: f32,
     current: Option<(Arc<RenderImage>, f32)>,
     previous: Option<Arc<RenderImage>>,
     foreground: Hsla,
@@ -1008,7 +1005,7 @@ pub(super) struct LyricsView {
     lyric_highlight_frame_pending: bool,
     lyric_scroll_frame_pending: bool,
     previous_cover: Option<Arc<RenderImage>>,
-    cover_fade_phase: bool,
+    switch_started_at: Option<Instant>,
     lyric_animation_frame_pending: bool,
     next_lyric_highlight_frame: Option<Instant>,
     next_lyric_scroll_frame: Option<Instant>,
@@ -1054,7 +1051,7 @@ impl LyricsView {
             lyric_highlight_frame_pending: true,
             lyric_scroll_frame_pending: true,
             previous_cover: None,
-            cover_fade_phase: false,
+            switch_started_at: None,
             lyric_animation_frame_pending: false,
             next_lyric_highlight_frame: None,
             next_lyric_scroll_frame: None,
@@ -1069,27 +1066,29 @@ impl LyricsView {
         position: Duration,
         cx: &mut Context<Self>,
     ) {
-        self.backdrop.sync(
-            input.visible && self.window_visible,
-            input.cover_url.as_ref(),
-        );
         if self.input.mid != input.mid {
-            self.previous_cover = None;
-            if self.input.expanded
-                && input.expanded
-                && self.window_visible
-                && !cx.reduce_motion()
-                && input.cover_image.is_some()
-                && self.input.cover_image != input.cover_image
-            {
-                self.previous_cover = self.input.cover_image.clone();
-                if self.previous_cover.is_some() {
-                    self.cover_fade_phase = !self.cover_fade_phase;
-                }
+            let old_cover = if self.backdrop.pending.is_some() && self.previous_cover.is_some() {
+                self.previous_cover.take()
+            } else {
+                self.input.cover_image.clone()
+            };
+            self.previous_cover = old_cover.filter(|image| {
+                self.input.expanded
+                    && input.expanded
+                    && self.window_visible
+                    && !cx.reduce_motion()
+                    && input.cover_image.as_ref().is_some_and(|new| new != image)
+            });
+            if self.previous_cover.is_some() && input.cover_url == self.backdrop.current {
+                self.switch_started_at = Some(cx.background_executor().now());
             }
         } else if !input.visible || input.cover_image.is_none() {
             self.previous_cover = None;
         }
+        self.backdrop.sync(
+            input.visible && self.window_visible,
+            input.cover_url.as_ref(),
+        );
         let waiting_changed = self.input.waiting != input.waiting;
         // 与背景一致：初次可见时直接定位，持续可见时位置变化一律滚动。
         if waiting_changed || (input.visible && !self.input.visible) || self.input.mid != input.mid
@@ -1484,12 +1483,14 @@ impl LyricsView {
         {
             let _ = blurred_cover_image(url, backdrop_style, window, cx);
         }
-        // 就绪后才切换，避免中途褪到主题底色。
+        let now = cx.background_executor().now();
+        // 背景就绪的这一帧也是大封面叠化的起点。
         if let Some(url) = self.backdrop.pending.clone()
             && (!self.backdrop.watching
                 || blurred_cover_image(&url, backdrop_style, window, cx).is_some())
         {
             self.backdrop.commit();
+            self.switch_started_at = Some(now);
         }
 
         let frame = (!self.input.mid.is_empty()).then(|| {
@@ -1498,29 +1499,34 @@ impl LyricsView {
                 .cover_url
                 .as_ref()
                 .map(|url| self.backdrop.current.as_ref().unwrap_or(url).clone());
-            let track_transition_duration = if self.input.expanded {
-                LYRIC_TRACK_SWITCH_DURATION
-            } else {
-                Duration::ZERO
+            let opacity = |duration: Duration| {
+                self.switch_started_at.map_or(1., |start| {
+                    ease_out_cubic(now.duration_since(start).as_secs_f32() / duration.as_secs_f32())
+                })
             };
-            let crossfade = transition(
-                ("cover-backdrop", "track-crossfade"),
-                if self.backdrop.crossfade_phase {
-                    1.
-                } else {
-                    0.
-                },
-                Transition::new(track_transition_duration),
-                window,
-                cx,
-            );
-            let current_backdrop_opacity = if self.backdrop.crossfade_phase {
-                crossfade
+            let animate = self.input.expanded && !cx.reduce_motion();
+            let current_backdrop_opacity = if animate && self.backdrop.previous.is_some() {
+                opacity(LYRIC_TRACK_SWITCH_DURATION)
             } else {
-                1. - crossfade
+                1.
+            };
+            let cover_opacity = if !animate || self.previous_cover.is_none() {
+                1.
+            } else if self.backdrop.pending.is_some() {
+                0.
+            } else {
+                opacity(LYRIC_COVER_SWITCH_DURATION)
             };
             if current_backdrop_opacity == 1. {
                 self.backdrop.previous = None;
+            }
+            if cover_opacity == 1. {
+                self.previous_cover = None;
+            }
+            if self.backdrop.previous.is_some()
+                || (self.previous_cover.is_some() && self.backdrop.pending.is_none())
+            {
+                window.request_animation_frame();
             }
             // 与上方就绪判断在同一层取图，共用同一份生成结果。
             let current_backdrop = current_backdrop_url.and_then(|url| {
@@ -1539,6 +1545,7 @@ impl LyricsView {
                     .into();
             }
             BackdropFrame {
+                cover_opacity,
                 current: current_backdrop.map(|cover| (cover.image, current_backdrop_opacity)),
                 previous: previous_backdrop.map(|cover| cover.image),
                 foreground: lyric_foreground,
@@ -1575,25 +1582,7 @@ impl LyricsView {
                     window,
                     cx,
                 );
-                let cover_fade = transition(
-                    ("lyrics-cover", "track-fade"),
-                    if self.cover_fade_phase { 1. } else { 0. },
-                    Transition::new(if self.previous_cover.is_some() && self.input.expanded {
-                        LYRIC_COVER_SWITCH_DURATION
-                    } else {
-                        Duration::ZERO
-                    }),
-                    window,
-                    cx,
-                );
-                let cover_opacity = if self.cover_fade_phase {
-                    cover_fade
-                } else {
-                    1. - cover_fade
-                };
-                if cover_opacity == 1. {
-                    self.previous_cover = None;
-                }
+                let cover_opacity = frame.as_ref().map_or(1., |frame| frame.cover_opacity);
                 let collapse_button = if client_decorations {
                     div()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1730,13 +1719,7 @@ impl LyricsView {
                                                         .size_full()
                                                         .rounded(cover_radius)
                                                         .object_fit(ObjectFit::Cover)
-                                                        .opacity(
-                                                            if self.previous_cover.is_some() {
-                                                                cover_opacity
-                                                            } else {
-                                                                1.
-                                                            },
-                                                        ),
+                                                        .opacity(cover_opacity),
                                                 )
                                             },
                                         ),
@@ -1893,11 +1876,20 @@ mod tests {
 
         let view = cx.new(|_| LyricsView::new(None, font(".SystemUIFont")));
         let (_, cx) = cx.add_window_view(|_, _| BackdropTestRoot(view.clone()));
+        let cover = |gray| {
+            let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([gray, gray, gray, 255]));
+            Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
+                image
+            )]))
+        };
+        let first = cover(64);
+        let second = cover(128);
         let render = |url: &str, expanded, cx: &mut VisualTestContext| {
             view.update(cx, |view, cx| {
                 let input = LyricsInput {
                     mid: url.into(),
                     cover_url: Some(url.into()),
+                    cover_image: Some(if url == "first" { &first } else { &second }.clone()),
                     expanded,
                     visible: true,
                     ..LyricsView::new(None, font(".SystemUIFont")).input
@@ -1906,6 +1898,8 @@ mod tests {
             });
             // 测试 HTTP 客户端一律返回 404，封面以失败告终，仍会触发切换。
             while view.read_with(cx, |view, _| view.backdrop.pending.is_some()) {
+                // 等待背景的时间不应算入封面动画。
+                cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
                 cx.update(|window, _| window.refresh());
                 cx.run_until_parked();
             }
@@ -1915,13 +1909,16 @@ mod tests {
         };
         assert_eq!(render("first", true, cx), None);
         assert_eq!(render("second", true, cx).as_deref(), Some("first"));
-        cx.cx
-            .executor()
-            .advance_clock(LYRIC_TRACK_SWITCH_DURATION / 2);
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.previous_cover.as_ref(), Some(&first));
+            assert_eq!(view.backdrop_frame.as_ref().unwrap().cover_opacity, 0.);
+        });
+        cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
         assert_eq!(render("second", true, cx).as_deref(), Some("first"));
+        assert!(view.read_with(cx, |view, _| view.previous_cover.is_none()));
         cx.cx
             .executor()
-            .advance_clock(LYRIC_TRACK_SWITCH_DURATION / 2);
+            .advance_clock(LYRIC_TRACK_SWITCH_DURATION - LYRIC_COVER_SWITCH_DURATION);
         assert_eq!(render("second", true, cx), None);
 
         assert_eq!(render("third", true, cx).as_deref(), Some("second"));
@@ -1929,41 +1926,6 @@ mod tests {
             .executor()
             .advance_clock(LYRIC_TRACK_SWITCH_DURATION / 2);
         assert_eq!(render("third", false, cx), None);
-    }
-
-    #[gpui::test]
-    fn test_large_cover_keeps_old_image_until_fade_ends(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let (view, cx) = cx.add_window_view(|_, _| LyricsView::new(None, font(".SystemUIFont")));
-        let cover = |gray| {
-            let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([gray, gray, gray, 255]));
-            Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
-                image
-            )]))
-        };
-        let first = cover(64);
-        let second = cover(128);
-        let display = |mid: &str, cover_image, cx: &mut VisualTestContext| {
-            view.update(cx, |view, cx| {
-                let input = LyricsInput {
-                    mid: mid.into(),
-                    cover_image: Some(cover_image),
-                    expanded: true,
-                    visible: true,
-                    ..LyricsView::new(None, font(".SystemUIFont")).input
-                };
-                view.set_input(input, Duration::ZERO, cx);
-            });
-            cx.update(|window, _| window.refresh());
-            cx.run_until_parked();
-        };
-        display("first", first.clone(), cx);
-        display("second", second.clone(), cx);
-        assert!(view.read_with(cx, |view, _| view.previous_cover.as_ref() == Some(&first)));
-
-        cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
-        display("second", second, cx);
-        assert!(view.read_with(cx, |view, _| view.previous_cover.is_none()));
     }
 
     #[gpui::test]

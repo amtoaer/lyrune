@@ -140,6 +140,32 @@ impl WindowDecoration {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeEntry {
+    #[default]
+    Button,
+    Logo,
+}
+
+impl HomeEntry {
+    pub const ALL: [Self; 2] = [Self::Button, Self::Logo];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Button => "home-entry-button",
+            Self::Logo => "home-entry-logo",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Button => "主页按钮",
+            Self::Logo => "左上角 Logo",
+        }
+    }
+}
+
 impl TrayIconStyle {
     pub const ALL: [Self; 4] = [Self::Color, Self::Light, Self::Dark, Self::Auto];
 
@@ -382,6 +408,7 @@ pub struct AppSettings {
     legacy_color_theme: Option<ColorTheme>,
     pub tray_icon_style: TrayIconStyle,
     pub window_decoration: WindowDecoration,
+    pub home_entry: HomeEntry,
     pub ui_font_families: Vec<String>,
     pub monospace_font_families: Vec<String>,
     pub lyric_font_families: Vec<String>,
@@ -423,6 +450,7 @@ impl Default for AppSettings {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::default(),
             window_decoration: WindowDecoration::default(),
+            home_entry: HomeEntry::default(),
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
@@ -967,6 +995,7 @@ mod tests {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::Light,
             window_decoration: WindowDecoration::Csd,
+            home_entry: HomeEntry::Button,
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
@@ -1096,6 +1125,7 @@ mod tests {
             legacy_color_theme: None,
             tray_icon_style: TrayIconStyle::Dark,
             window_decoration: WindowDecoration::Ssd,
+            home_entry: HomeEntry::Logo,
             ui_font_families: vec!["Inter".to_owned(), "Noto Sans CJK SC".to_owned()],
             monospace_font_families: vec!["JetBrains Mono".to_owned()],
             lyric_font_families: vec!["LXGW WenKai".to_owned(), "Noto Sans JP".to_owned()],
@@ -1166,6 +1196,7 @@ mod tests {
         );
         assert_eq!(restored.tray_icon_style, expected.tray_icon_style);
         assert_eq!(restored.window_decoration, expected.window_decoration);
+        assert_eq!(restored.home_entry, expected.home_entry);
         assert_eq!(restored.ui_font_families, expected.ui_font_families);
         assert_eq!(
             restored.monospace_font_families,

@@ -4127,7 +4127,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "anyhow",
  "apcach-rs",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune-api"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4197,7 +4197,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune-decrypt"
-version = "1.9.0"
+version = "1.9.1"
 dependencies = [
  "base64 0.22.1",
 ]

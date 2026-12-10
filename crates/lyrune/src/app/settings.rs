@@ -19,7 +19,7 @@ use super::{LyruneView, bind_shortcuts, home_content_width, page_horizontal_padd
 use crate::cache::audio_cache_limit_bytes;
 use crate::design::{self, ColorTheme};
 use crate::settings::{
-    AppSettings, ColorThemeMode, FrameRate, MAX_IMAGE_CACHE_CAPACITY,
+    AppSettings, ColorThemeMode, FrameRate, HomeEntry, MAX_IMAGE_CACHE_CAPACITY,
     MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_BACKGROUND_CONTRAST_LC, MAX_LYRIC_SCALE_PERCENT,
     MAX_NAVIGATION_HISTORY_LIMIT, MIN_SCALE_PERCENT, ShortcutAction, Shortcuts, TrayIconStyle,
     WindowDecoration, default_lyric_font_families, default_monospace_font_families,
@@ -202,6 +202,7 @@ pub(super) enum SettingsAction {
     },
     ThemeMode(ColorThemeMode),
     TrayIcon(TrayIconStyle),
+    HomeEntry(HomeEntry),
     CheckOnStartup(bool),
     WindowDecoration(WindowDecoration),
     Quality(Quality),
@@ -936,6 +937,21 @@ impl Render for SettingsPage {
             .collect::<Vec<_>>();
         let check_updates_on_startup = settings.check_updates_on_startup;
         let selected_window_decoration = settings.window_decoration;
+        let selected_home_entry = settings.home_entry;
+        let home_entry_buttons = HomeEntry::ALL
+            .into_iter()
+            .map(|entry| {
+                Button::new(entry.id())
+                    .label(entry.label())
+                    .ghost()
+                    .flex_1()
+                    .h(px(38.))
+                    .selected(selected_home_entry == entry)
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::HomeEntry(entry))),
+                    )
+            })
+            .collect::<Vec<_>>();
         let window_decoration_buttons = WindowDecoration::ALL
             .into_iter()
             .map(|decoration| {
@@ -1134,6 +1150,15 @@ impl Render for SettingsPage {
                                                 .gap_1()
                                                 .children(window_decoration_buttons),
                                         ),
+                                ))
+                                .when(tab == SettingsTab::Appearance, |this| this.child(
+                                    v_flex()
+                                        .gap_2()
+                                        .pt_4()
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .child(setting_heading("主页入口", "选择左上角 Logo 作为主页入口时，主页按钮将隐藏"))
+                                        .child(h_flex().w_full().gap_1().children(home_entry_buttons)),
                                 ))
                                 .when(tab == SettingsTab::Appearance, |this| this.child(
                                     v_flex()
@@ -1401,6 +1426,7 @@ impl LyruneView {
             }
             SettingsAction::ThemeMode(mode) => self.set_color_theme_mode(*mode, window, cx),
             SettingsAction::TrayIcon(style) => self.set_tray_icon_style(*style, cx),
+            SettingsAction::HomeEntry(entry) => self.set_home_entry(*entry, cx),
             SettingsAction::CheckOnStartup(enabled) => {
                 self.set_check_updates_on_startup(*enabled, cx)
             }
@@ -1521,6 +1547,18 @@ impl LyruneView {
             cx.notify();
         });
         crate::set_tray_icon_style(style.resolve(cx.window_appearance()), cx);
+        self.preferences.read(cx).save();
+        cx.notify();
+    }
+
+    fn set_home_entry(&mut self, entry: HomeEntry, cx: &mut Context<Self>) {
+        if self.preferences.read(cx).settings.home_entry == entry {
+            return;
+        }
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.settings.home_entry = entry;
+            cx.notify();
+        });
         self.preferences.read(cx).save();
         cx.notify();
     }

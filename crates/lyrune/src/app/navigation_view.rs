@@ -16,11 +16,13 @@ use crate::{
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
     library::PlaylistListDelegate,
+    settings::HomeEntry,
 };
 
 #[derive(PartialEq)]
 pub(super) struct NavigationInput {
     pub(super) home_selected: bool,
+    pub(super) show_home_button: bool,
     pub(super) can_navigate_back: bool,
     pub(super) can_navigate_forward: bool,
     pub(super) account_menu_open: bool,
@@ -64,6 +66,7 @@ impl NavigationView {
             search_input,
             input: NavigationInput {
                 home_selected: true,
+                show_home_button: true,
                 can_navigate_back: false,
                 can_navigate_forward: false,
                 account_menu_open: false,
@@ -192,6 +195,7 @@ impl Render for NavigationView {
             px(480.)
         };
         let home_selected = self.input.home_selected;
+        let show_home_button = self.input.show_home_button;
         let can_navigate_back = self.input.can_navigate_back;
         let can_navigate_forward = self.input.can_navigate_forward;
         let history_navigation = h_flex()
@@ -239,24 +243,26 @@ impl Render for NavigationView {
             .when(client_decorations, |this| {
                 this.flex_1().min_w_0().justify_center()
             })
-            .child(
-                Button::new("home")
-                    .ghost()
-                    .rounded(px(999.))
-                    .size(px(44.))
-                    .p_0()
-                    .tooltip("主页")
-                    .child(media_icon_hsla(
-                        MediaIcon::Home,
-                        if home_selected {
-                            theme.primary
-                        } else {
-                            theme.secondary_foreground
-                        },
-                        px(24.),
-                    ))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigationAction::Home))),
-            )
+            .when(show_home_button, |this| {
+                this.child(
+                    Button::new("home")
+                        .ghost()
+                        .rounded(px(999.))
+                        .size(px(44.))
+                        .p_0()
+                        .tooltip("主页")
+                        .child(media_icon_hsla(
+                            MediaIcon::Home,
+                            if home_selected {
+                                theme.primary
+                            } else {
+                                theme.secondary_foreground
+                            },
+                            px(24.),
+                        ))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(NavigationAction::Home))),
+                )
+            })
             .child(
                 div()
                     .id("search-input")
@@ -337,6 +343,7 @@ impl Render for NavigationView {
 }
 
 pub(super) struct SelectPlaylist(pub(super) usize);
+pub(super) struct GoHome;
 pub(super) struct SidebarView {
     preferences: Entity<Preferences>,
     playlist_list: Entity<ListState<PlaylistListDelegate>>,
@@ -344,6 +351,7 @@ pub(super) struct SidebarView {
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<SelectPlaylist> for SidebarView {}
+impl EventEmitter<GoHome> for SidebarView {}
 impl SidebarView {
     pub(super) fn new(
         preferences: Entity<Preferences>,
@@ -388,8 +396,10 @@ impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
+        let logo_is_home = self.preferences.read(cx).settings.home_entry == HomeEntry::Logo;
         let logo = h_flex()
             .id("window-drag-logo")
+            .debug_selector(|| "sidebar-logo".into())
             .h(px(64.))
             .mb_2()
             .px_5()
@@ -406,7 +416,11 @@ impl Render for SidebarView {
                             .child("QQ Music Player"),
                     ),
             )
-            .when(client_decorations, |logo| self.window_drag_region(logo, cx));
+            .when(client_decorations, |logo| self.window_drag_region(logo, cx))
+            .when(logo_is_home, |logo| {
+                logo.cursor_pointer()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(GoHome)))
+            });
         v_flex()
             .w_full()
             .h_full()

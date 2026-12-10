@@ -73,10 +73,19 @@ fn mids(tracks: &[Arc<Track>]) -> Vec<&str> {
 
 #[gpui::test]
 fn test_shortcut_dispatch(cx: &mut TestAppContext) {
+    use crate::library::PlaylistListDelegate;
+    use gpui_component::{
+        list::{List, ListState},
+        tab::{Tab, TabBar},
+    };
+
     struct View {
         focus: FocusHandle,
         input: Entity<InputState>,
+        sidebar: Entity<ListState<PlaylistListDelegate>>,
+        shortcuts: Shortcuts,
         actions: Vec<ShortcutAction>,
+        tab_clicks: usize,
         browsing: bool,
     }
 
@@ -89,10 +98,30 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
                 } else {
                     "LyruneShortcuts"
                 })
-                .on_action(
-                    cx.listener(|this, action: &RunShortcut, _, _| this.actions.push(action.0)),
+                .on_action(cx.listener(|this, action: &RunShortcut, window, cx| {
+                    if action.should_propagate(
+                        &this.shortcuts,
+                        this.focus.is_focused(window),
+                        !this.browsing,
+                    ) {
+                        cx.propagate();
+                    } else {
+                        this.actions.push(action.0);
+                    }
+                }))
+                .child(
+                    TabBar::new("settings-tabs")
+                        .underline()
+                        .selected_index(0)
+                        .child(
+                            Tab::new()
+                                .label("外观")
+                                .debug_selector(|| "appearance-tab".into()),
+                        )
+                        .on_click(cx.listener(|this, _, _, _| this.tab_clicks += 1)),
                 )
                 .child(Input::new(&self.input))
+                .child(List::new(&self.sidebar))
         }
     }
 
@@ -111,7 +140,12 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
         View {
             focus,
             input: cx.new(|cx| InputState::new(window, cx)),
+            sidebar: cx.new(|cx| {
+                ListState::new(PlaylistListDelegate::new(), window, cx).searchable(false)
+            }),
+            shortcuts: defaults.clone(),
             actions: Vec::new(),
+            tab_clicks: 0,
             browsing: true,
         }
     });
@@ -122,16 +156,31 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
         "ctrl-left ctrl-right"
     };
     cx.simulate_keystrokes(&format!("alt-left alt-right space left right {track_keys}"));
+    let tab = cx.debug_bounds("appearance-tab").unwrap();
+    cx.simulate_click(tab.center(), gpui::Modifiers::none());
+    cx.simulate_keystrokes("space");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    assert_eq!(view.read_with(cx, |v, _| v.tab_clicks), 1);
+    let sidebar = view.read_with(cx, |view, _| view.sidebar.clone());
+    cx.update(|window, cx| sidebar.update(cx, |list, cx| list.focus(window, cx)));
+    cx.simulate_keystrokes("space");
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+    cx.simulate_keystrokes("space");
+    assert_eq!(input.read_with(cx, |input, _| input.value()), " ");
+    cx.update(|window, cx| window.blur(cx));
     let mut custom = defaults.clone();
     custom.set_binding(NavigateBack, Some("a".into()));
     custom.set_binding(TogglePlayback, Some("b".into()));
     cx.update(|_, cx| bind_shortcuts(&custom, Some(&defaults), cx));
+    view.update(cx, |view, _| view.shortcuts = custom);
     cx.simulate_keystrokes("alt-left space a");
 
-    let input = view.read_with(cx, |view, _| view.input.clone());
     cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
     cx.simulate_keystrokes(&format!("a b {track_keys}"));
-    assert_eq!(input.read_with(cx, |input, _| input.value()), "ab");
+    assert_eq!(input.read_with(cx, |input, _| input.value()), " ab");
     cx.update(|window, cx| {
         window.blur(cx);
         view.update(cx, |view, cx| {
@@ -150,6 +199,8 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
             SeekForward,
             PreviousTrack,
             NextTrack,
+            TogglePlayback,
+            TogglePlayback,
             NavigateBack,
             TogglePlayback,
             SeekBackward,

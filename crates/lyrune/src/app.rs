@@ -78,6 +78,21 @@ const WINDOW_CONTROL_SIZE: f32 = 36.;
 #[action(namespace = lyrune, no_json)]
 struct RunShortcut(ShortcutAction);
 
+impl RunShortcut {
+    fn should_propagate(
+        &self,
+        shortcuts: &Shortcuts,
+        root_focused: bool,
+        lyrics_expanded: bool,
+    ) -> bool {
+        match shortcuts.binding(self.0) {
+            Some("enter") => !root_focused,
+            Some("escape") => lyrics_expanded,
+            _ => false,
+        }
+    }
+}
+
 fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut App) {
     let mut unbind = Vec::new();
     let mut bind = Vec::new();
@@ -1100,16 +1115,11 @@ impl Render for LyruneView {
                     })
                 })
                 .on_action(cx.listener(|this, action: &RunShortcut, window, cx| {
-                    let binding = this
-                        .preferences
-                        .read(cx)
-                        .settings
-                        .shortcuts
-                        .binding(action.0);
-                    if (binding == Some("escape") && this.cover_backdrop_expanded)
-                        || (matches!(binding, Some("space" | "enter"))
-                            && !this.window_focus.is_focused(window))
-                    {
+                    if action.should_propagate(
+                        &this.preferences.read(cx).settings.shortcuts,
+                        this.window_focus.is_focused(window),
+                        this.cover_backdrop_expanded,
+                    ) {
                         cx.propagate();
                         return;
                     }

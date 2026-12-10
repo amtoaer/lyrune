@@ -528,7 +528,14 @@ pub(crate) fn default_ui_font_families() -> Vec<String> {
 /// 将可录制的单次按键转换为 GPUI 快捷键的规范格式。
 pub(crate) fn parse_shortcut(value: &str) -> Option<String> {
     let value = value.trim();
-    let key = Keystroke::parse(value).ok()?;
+    let os = if cfg!(target_os = "macos") {
+        gpui::OperatingSystem::Mac
+    } else if cfg!(target_os = "windows") {
+        gpui::OperatingSystem::Windows
+    } else {
+        gpui::OperatingSystem::Linux
+    };
+    let key = Keystroke::parse_with_os(value, os).ok()?;
     if key.key_char.is_some() {
         return None;
     }
@@ -567,7 +574,7 @@ pub(crate) fn parse_shortcut(value: &str) -> Option<String> {
                 .parse::<u8>()
                 .is_ok_and(|n| (1..=24).contains(&n) && n.to_string() == suffix)
         });
-    supported.then(|| key.unparse())
+    supported.then(|| key.unparse(os))
 }
 
 pub(crate) fn default_monospace_font_families() -> Vec<String> {

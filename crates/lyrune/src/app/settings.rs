@@ -511,7 +511,7 @@ impl SettingsPage {
             window.blur(cx);
             let _ = page.update(cx, |this, cx| {
                 this.shortcut_recording = None;
-                if let Some(binding) = parse_shortcut(&key.unparse()) {
+                if let Some(binding) = parse_shortcut(&key.unparse(cx.platform_info().os)) {
                     let mut shortcuts = this.preferences.read(cx).settings.shortcuts.clone();
                     if let Some(conflict) = ShortcutAction::ALL.into_iter().find(|&other| {
                         other != action && shortcuts.binding(other) == Some(binding.as_str())
@@ -814,7 +814,9 @@ impl Render for SettingsPage {
                         settings
                             .shortcuts
                             .binding(action)
-                            .and_then(|key| Keystroke::parse(key).ok())
+                            .and_then(|key| {
+                                Keystroke::parse_with_os(key, cx.platform_info().os).ok()
+                            })
                             .map_or_else(|| "未绑定".into(), |key| Kbd::format(&key))
                     };
                     let error = self

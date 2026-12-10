@@ -913,7 +913,7 @@ mod tests {
     fn test_chart_period_scroll(cx: &mut TestAppContext) {
         use std::sync::Arc;
 
-        use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TouchPhase, point, size};
+        use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, size};
         use lyrune_api::{Chart, ChartGroup};
 
         use crate::app::navigation::{PlaylistCachePolicy, PlaylistScrollPosition};
@@ -972,11 +972,12 @@ mod tests {
             }
             if pass == 0 {
                 let viewport = cx.debug_bounds("chart-weeks").unwrap();
-                cx.simulate_event(ScrollWheelEvent {
+                cx.simulate_event(ScrollEvent {
                     position: viewport.center(),
                     delta: ScrollDelta::Pixels(point(px(0.), px(2000.))),
                     modifiers: Modifiers::none(),
                     touch_phase: TouchPhase::Moved,
+                    source: gpui::ScrollSource::Pointer,
                 });
                 browser.update(cx, |_, cx| cx.notify());
                 cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -994,7 +995,7 @@ mod tests {
     fn test_artist_album_navigation(cx: &mut TestAppContext) {
         use std::sync::Arc;
 
-        use gpui::{Modifiers, ScrollDelta, ScrollWheelEvent, TouchPhase, point, size};
+        use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, size};
         use gpui_component::{list::ListDelegate, scroll::Scrollbar, table::TableEvent};
         use lyrune_api::{PlaylistPage, SearchAlbum, SearchArtist, SearchPage};
 
@@ -1074,11 +1075,12 @@ mod tests {
         cx.simulate_resize(size(px(1000.), px(850.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let row = cx.debug_bounds("track-row-2").unwrap();
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: row.center(),
             delta: ScrollDelta::Pixels(point(px(0.), -px(100.))),
             modifiers: Modifiers::none(),
             touch_phase: TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("track-row-2").unwrap().top() < row.top());
@@ -1098,11 +1100,12 @@ mod tests {
             );
         });
         let row = cx.debug_bounds("track-row-2").unwrap();
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: row.center(),
             delta: ScrollDelta::Pixels(point(px(0.), px(100.))),
             modifiers: Modifiers::none(),
             touch_phase: TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
         });
         cx.simulate_resize(size(px(1000.), px(1900.)));
         preview.update(cx, |_, cx| cx.emit(TableEvent::DoubleClickedRow(3)));

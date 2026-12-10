@@ -1090,7 +1090,7 @@ mod tests {
             row.right(),
             viewport.right() - gpui_component::scroll::Scrollbar::width()
         );
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
             ..Default::default()

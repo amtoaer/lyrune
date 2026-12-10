@@ -82,12 +82,17 @@ fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut 
     let mut unbind = Vec::new();
     let mut bind = Vec::new();
     for action in ShortcutAction::ALL {
-        let context = Some(match action {
+        let context = match action {
             ShortcutAction::NavigateBack | ShortcutAction::NavigateForward => {
                 "LyruneShortcuts && Browsing && !Input && !ShortcutRecorder"
             }
             _ => "LyruneShortcuts && !Input && !ShortcutRecorder",
-        });
+        };
+        let context = Some(
+            KeyBindingContextPredicate::parse(context)
+                .expect("static shortcut context")
+                .into(),
+        );
         let previous = previous.and_then(|shortcuts| shortcuts.binding(action));
         let binding = shortcuts.binding(action);
         if binding == previous {
@@ -95,14 +100,23 @@ fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut 
         }
         let action = RunShortcut(action);
         if let Some(previous) = previous {
-            unbind.push(KeyBinding::new(
-                previous,
-                Unbind(action.name().into()),
-                context,
-            ));
+            unbind.push(
+                KeyBinding::load(
+                    previous,
+                    Box::new(Unbind(action.name().into())),
+                    context.clone(),
+                    false,
+                    None,
+                    cx,
+                )
+                .expect("normalized shortcut"),
+            );
         }
         if let Some(binding) = binding {
-            bind.push(KeyBinding::new(binding, action, context));
+            bind.push(
+                KeyBinding::load(binding, Box::new(action), context, false, None, cx)
+                    .expect("normalized shortcut"),
+            );
         }
     }
     cx.bind_keys(unbind.into_iter().chain(bind));
@@ -409,15 +423,11 @@ impl LyruneView {
                 let size = window.window_bounds().get_bounds().size;
                 let width = f32::from(size.width).round() as u32;
                 let height = f32::from(size.height).round() as u32;
-                if width > 0 && height > 0 {
-                    {
-                        let value = Some(PersistedWindowSize { width, height });
-                        this.preferences.update(cx, |preferences, _| {
-                            preferences.settings.window_size = value;
-                        });
-                    }
+                let size = Some(PersistedWindowSize { width, height });
+                if width > 0 && height > 0 && this.window_size(cx) != size {
+                    this.preferences
+                        .update(cx, |preferences, _| preferences.settings.window_size = size);
                 }
-                cx.notify();
             }),
             cx.subscribe_in(
                 &self.player_controls,

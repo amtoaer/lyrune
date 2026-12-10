@@ -2550,7 +2550,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=7f92c7042f11c2dc7dc7201607015c5a2febe5c4#7f92c7042f11c2dc7dc7201607015c5a2febe5c4"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=aeec1eae4b6f169c9b44ebe35c7722d1f214b306#aeec1eae4b6f169c9b44ebe35c7722d1f214b306"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2592,7 +2592,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=7f92c7042f11c2dc7dc7201607015c5a2febe5c4#7f92c7042f11c2dc7dc7201607015c5a2febe5c4"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=aeec1eae4b6f169c9b44ebe35c7722d1f214b306#aeec1eae4b6f169c9b44ebe35c7722d1f214b306"
 dependencies = [
  "anyhow",
  "core-text",
@@ -2638,7 +2638,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=7f92c7042f11c2dc7dc7201607015c5a2febe5c4#7f92c7042f11c2dc7dc7201607015c5a2febe5c4"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=aeec1eae4b6f169c9b44ebe35c7722d1f214b306#aeec1eae4b6f169c9b44ebe35c7722d1f214b306"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2649,7 +2649,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=7f92c7042f11c2dc7dc7201607015c5a2febe5c4#7f92c7042f11c2dc7dc7201607015c5a2febe5c4"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=aeec1eae4b6f169c9b44ebe35c7722d1f214b306#aeec1eae4b6f169c9b44ebe35c7722d1f214b306"
 dependencies = [
  "anyhow",
  "gpui",

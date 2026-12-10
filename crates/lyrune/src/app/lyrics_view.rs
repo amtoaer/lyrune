@@ -593,39 +593,36 @@ impl PreparedLyricsElement {
             .translate(origin.scale(scale_factor))
             .scale(size(scale, scale))
             .translate(origin.scale(-scale_factor));
-        window.paint_layer(
-            Bounds::new(origin, size(layout.width * scale, line_height)),
-            |window| {
-                for run in &layout.runs {
-                    for glyph in &run.glyphs {
-                        if glyph.is_emoji {
-                            window.paint_emoji(
-                                point(
-                                    origin.x + glyph.position.x * scale,
-                                    origin.y + (baseline + glyph.position.y) * scale,
-                                ),
-                                run.font_id,
-                                glyph.id,
-                                layout.font_size * scale,
-                            )?;
-                        } else {
-                            window.paint_glyph_with_transformation(
-                                point(
-                                    origin.x + glyph.position.x,
-                                    origin.y + baseline + glyph.position.y,
-                                ),
-                                run.font_id,
-                                glyph.id,
-                                layout.font_size,
-                                transformation,
-                                color,
-                            )?;
-                        }
+        window.paint_layer(|window| {
+            for run in &layout.runs {
+                for glyph in &run.glyphs {
+                    if glyph.is_emoji {
+                        window.paint_emoji(
+                            point(
+                                origin.x + glyph.position.x * scale,
+                                origin.y + (baseline + glyph.position.y) * scale,
+                            ),
+                            run.font_id,
+                            glyph.id,
+                            layout.font_size * scale,
+                        )?;
+                    } else {
+                        window.paint_glyph_with_transformation(
+                            point(
+                                origin.x + glyph.position.x,
+                                origin.y + baseline + glyph.position.y,
+                            ),
+                            run.font_id,
+                            glyph.id,
+                            layout.font_size,
+                            transformation,
+                            color,
+                        )?;
                     }
                 }
-                Ok(())
-            },
-        )
+            }
+            Ok(())
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -750,14 +747,6 @@ impl PreparedLyricsElement {
             x += fragment_width;
         }
         Ok(())
-    }
-}
-
-impl IntoElement for PreparedLyricsElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

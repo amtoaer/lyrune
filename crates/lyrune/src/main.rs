@@ -83,6 +83,7 @@ fn main_window_options(
 struct MainWindowState {
     view: Entity<LyruneView>,
     window: Option<WindowHandle<Root>>,
+    opening: bool,
 }
 
 struct TrayState {
@@ -108,7 +109,7 @@ impl Global for MprisState {}
 fn open_restored_window(
     view: Entity<LyruneView>,
     cx: &mut App,
-) -> anyhow::Result<WindowHandle<Root>> {
+) -> Task<anyhow::Result<WindowHandle<Root>>> {
     let (window_size, decoration) = {
         let view_state = view.read(cx);
         (view_state.window_size(cx), view_state.window_decoration(cx))
@@ -132,15 +133,31 @@ fn show_main_window(state: &Rc<RefCell<MainWindowState>>, cx: &mut App) {
         return;
     }
 
-    let view = state.borrow().view.clone();
-    match open_restored_window(view, cx) {
-        Ok(window_handle) => {
-            state.borrow_mut().window = Some(window_handle);
-            cx.activate(true);
-            let _ = window_handle.update(cx, |_, window, _| window.activate_window());
+    let view = {
+        let mut state = state.borrow_mut();
+        if state.opening {
+            return;
         }
-        Err(error) => eprintln!("无法重新打开 Lyrune 窗口：{error:#}"),
-    }
+        state.opening = true;
+        state.view.clone()
+    };
+    let opening = open_restored_window(view, cx);
+    let state = state.clone();
+    cx.spawn(async move |cx| {
+        let result = opening.await;
+        cx.update(|cx| {
+            state.borrow_mut().opening = false;
+            match result {
+                Ok(handle) => {
+                    state.borrow_mut().window = Some(handle);
+                    cx.activate(true);
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
+                Err(error) => eprintln!("无法重新打开 Lyrune 窗口：{error:#}"),
+            }
+        });
+    })
+    .detach();
 }
 
 fn main() {
@@ -195,126 +212,131 @@ fn main() {
 
             let view_slot = Rc::new(RefCell::new(None));
             let view_slot_for_window = view_slot.clone();
-            let window_handle = cx
-                .open_window(
-                    main_window_options(settings.window_size, settings.window_decoration, cx),
-                    move |window, cx| {
-                        let view = cx.new(|cx| LyruneView::new(window, settings, fonts, cx));
-                        *view_slot_for_window.borrow_mut() = Some(view.clone());
-                        cx.new(|cx| Root::new(view, window, cx))
-                    },
-                )
-                .expect("open Lyrune window");
-            let view = view_slot
-                .borrow_mut()
-                .take()
-                .expect("Lyrune view was created with its window");
-
-            view.read(cx)
-                .playback
-                .clone()
-                .update(cx, |playback, cx| playback.start_background_tick(cx));
-
-            let main_window = Rc::new(RefCell::new(MainWindowState {
-                view,
-                window: Some(window_handle),
-            }));
-            let main_window_for_close = main_window.clone();
-            cx.on_window_closed(move |cx, window_id| {
-                let is_main_window = main_window_for_close
-                    .borrow()
-                    .window
-                    .is_some_and(|window| window.window_id() == window_id);
-                if is_main_window {
-                    main_window_for_close.borrow_mut().window = None;
-                }
-                if !tray_available && cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
-
-            let main_window_for_instance = main_window.clone();
+            let opening = cx.open_window(
+                main_window_options(settings.window_size, settings.window_decoration, cx),
+                move |window, cx| {
+                    let view = cx.new(|cx| LyruneView::new(window, settings, fonts, cx));
+                    *view_slot_for_window.borrow_mut() = Some(view.clone());
+                    cx.new(|cx| Root::new(view, window, cx))
+                },
+            );
             cx.spawn(async move |cx| {
-                while let Some(command) = instance_commands.recv().await {
-                    match command {
-                        single_instance::InstanceCommand::Show => {
-                            cx.update(|cx| show_main_window(&main_window_for_instance, cx));
+                let window_handle = opening.await.expect("open Lyrune window");
+                cx.update(|cx| {
+                    let view = view_slot
+                        .borrow_mut()
+                        .take()
+                        .expect("Lyrune view was created with its window");
+
+                    view.read(cx)
+                        .playback
+                        .clone()
+                        .update(cx, |playback, cx| playback.start_background_tick(cx));
+
+                    let main_window = Rc::new(RefCell::new(MainWindowState {
+                        view,
+                        window: Some(window_handle),
+                        opening: false,
+                    }));
+                    let main_window_for_close = main_window.clone();
+                    cx.on_window_closed(move |cx, window_id| {
+                        let is_main_window = main_window_for_close
+                            .borrow()
+                            .window
+                            .is_some_and(|window| window.window_id() == window_id);
+                        if is_main_window {
+                            main_window_for_close.borrow_mut().window = None;
                         }
-                    }
-                }
-            })
-            .detach();
+                        if !tray_available && cx.windows().is_empty() {
+                            cx.quit();
+                        }
+                    })
+                    .detach();
 
-            #[cfg(target_os = "linux")]
-            match mpris::install() {
-                Ok((service, mut mpris_events)) => {
-                    let mpris_handle = service.handle();
-                    main_window.borrow().view.read(cx).playback.clone().update(
-                        cx,
-                        |playback, cx| {
-                            playback.attach_mpris(mpris_handle, cx);
-                        },
-                    );
-                    cx.set_global(MprisState { _service: service });
-
-                    let main_window_for_mpris = main_window.clone();
+                    let main_window_for_instance = main_window.clone();
                     cx.spawn(async move |cx| {
-                        while let Some(command) = mpris_events.recv().await {
-                            let quitting = matches!(command, mpris::MprisCommand::Quit);
-                            cx.update(|cx| match command {
-                                mpris::MprisCommand::Raise => {
-                                    show_main_window(&main_window_for_mpris, cx);
+                        while let Some(command) = instance_commands.recv().await {
+                            match command {
+                                single_instance::InstanceCommand::Show => {
+                                    cx.update(|cx| show_main_window(&main_window_for_instance, cx));
                                 }
-                                mpris::MprisCommand::Quit => cx.quit(),
-                                command => {
-                                    let view = main_window_for_mpris.borrow().view.clone();
-                                    view.read(cx).playback.clone().update(cx, |playback, cx| {
-                                        playback.handle_mpris_command(command, cx);
-                                    });
-                                }
-                            });
-                            if quitting {
-                                break;
                             }
                         }
                     })
                     .detach();
-                }
-                Err(error) => eprintln!("MPRIS 服务不可用：{error:#}"),
-            }
 
-            #[cfg(target_os = "linux")]
-            {
-                let inhibit_handle = inhibit::install();
-                main_window
-                    .borrow()
-                    .view
-                    .read(cx)
-                    .playback
-                    .clone()
-                    .update(cx, |playback, _| {
-                        playback.attach_inhibit(inhibit_handle);
-                    });
-            }
+                    #[cfg(target_os = "linux")]
+                    match mpris::install() {
+                        Ok((service, mut mpris_events)) => {
+                            let mpris_handle = service.handle();
+                            main_window.borrow().view.read(cx).playback.clone().update(
+                                cx,
+                                |playback, cx| {
+                                    playback.attach_mpris(mpris_handle, cx);
+                                },
+                            );
+                            cx.set_global(MprisState { _service: service });
 
-            let main_window_for_tray = main_window;
-            cx.spawn(async move |cx| {
-                while let Some(command) = tray_events.recv().await {
-                    match command {
-                        TrayCommand::Show => {
-                            cx.update(|cx| show_main_window(&main_window_for_tray, cx));
+                            let main_window_for_mpris = main_window.clone();
+                            cx.spawn(async move |cx| {
+                                while let Some(command) = mpris_events.recv().await {
+                                    let quitting = matches!(command, mpris::MprisCommand::Quit);
+                                    cx.update(|cx| match command {
+                                        mpris::MprisCommand::Raise => {
+                                            show_main_window(&main_window_for_mpris, cx);
+                                        }
+                                        mpris::MprisCommand::Quit => cx.quit(),
+                                        command => {
+                                            let view = main_window_for_mpris.borrow().view.clone();
+                                            view.read(cx).playback.clone().update(
+                                                cx,
+                                                |playback, cx| {
+                                                    playback.handle_mpris_command(command, cx);
+                                                },
+                                            );
+                                        }
+                                    });
+                                    if quitting {
+                                        break;
+                                    }
+                                }
+                            })
+                            .detach();
                         }
-                        TrayCommand::Quit => {
-                            cx.update(|cx| cx.quit());
-                            break;
-                        }
+                        Err(error) => eprintln!("MPRIS 服务不可用：{error:#}"),
                     }
-                }
+
+                    #[cfg(target_os = "linux")]
+                    {
+                        let inhibit_handle = inhibit::install();
+                        main_window.borrow().view.read(cx).playback.clone().update(
+                            cx,
+                            |playback, _| {
+                                playback.attach_inhibit(inhibit_handle);
+                            },
+                        );
+                    }
+
+                    let main_window_for_tray = main_window;
+                    cx.spawn(async move |cx| {
+                        while let Some(command) = tray_events.recv().await {
+                            match command {
+                                TrayCommand::Show => {
+                                    cx.update(|cx| show_main_window(&main_window_for_tray, cx));
+                                }
+                                TrayCommand::Quit => {
+                                    cx.update(|cx| cx.quit());
+                                    break;
+                                }
+                            }
+                        }
+                    })
+                    .detach();
+
+                    cx.activate(true);
+                });
             })
             .detach();
-
-            cx.activate(true);
         });
 
     drop(instance);

@@ -794,19 +794,18 @@ fn theme_config(
     colors.status_bar_border = Some(palette.border.into());
     colors.window_border = Some(palette.border.into());
 
-    ThemeConfig {
-        is_default: true,
-        name: name.into(),
-        mode,
-        font_size: Some(14.),
-        font_family: Some(fonts.ui.family.clone()),
-        mono_font_family: Some(fonts.monospace.family.clone()),
-        radius: Some(8),
-        radius_lg: Some(12),
-        shadow: Some(true),
-        colors,
-        ..Default::default()
-    }
+    let mut config = ThemeConfig::default();
+    config.is_default = true;
+    config.name = name.into();
+    config.font_size = Some(14.);
+    config.font_family = Some(fonts.ui.family.clone());
+    config.mono_font_family = Some(fonts.monospace.family.clone());
+    config.radius = Some(8);
+    config.radius_lg = Some(12);
+    config.shadow = Some(true);
+    config.mode = mode;
+    config.colors = colors;
+    config
 }
 
 #[cfg(test)]

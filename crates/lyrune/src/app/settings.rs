@@ -1060,12 +1060,19 @@ impl Render for SettingsPage {
                                 TabBar::new("settings-tabs")
                                     .underline()
                                     .selected_index(tab as usize)
-                                    .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                        this.tab = SettingsTab::ALL[*index];
-                                        this.settings_scroll_handle.set_offset(point(px(0.), px(0.)));
-                                        cx.notify();
-                                    }))
-                                    .children(SettingsTab::ALL.map(|tab| Tab::new().label(tab.label()))),
+                                    .children(SettingsTab::ALL.map(|tab| {
+                                        Tab::new()
+                                            .label(tab.label())
+                                            .debug_selector(move || tab.label().into())
+                                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                                if !matches!(event, ClickEvent::Keyboard(_)) {
+                                                    window.blur(cx);
+                                                }
+                                                this.tab = tab;
+                                                this.settings_scroll_handle.set_offset(point(px(0.), px(0.)));
+                                                cx.notify();
+                                            }))
+                                    })),
                             ),
                     ),
             )
@@ -1862,7 +1869,6 @@ mod tests {
                 page: cx.new(|cx| {
                     let mut page = SettingsPage::new(preferences, window, cx);
                     page.attach_window(window, cx);
-                    page.tab = SettingsTab::Other;
                     page
                 }),
             }
@@ -1880,6 +1886,21 @@ mod tests {
             })
         });
         cx.simulate_resize(gpui::size(px(1080.), px(2400.)));
+        let appearance = cx.debug_bounds("外观").unwrap().center();
+        cx.simulate_mouse_down(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
+        let tab_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+        cx.simulate_mouse_up(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_keystrokes("space");
+        assert_eq!(dispatched.take(), Some(ShortcutAction::TogglePlayback));
+        assert!(!cx.update(|window, _| tab_focus.is_focused(window)));
+
+        cx.update(|window, cx| tab_focus.focus(window, cx));
+        cx.simulate_keystrokes("end enter");
+        let other_focus = cx.update(|window, cx| window.focused(cx).unwrap());
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        assert!(cx.update(|window, _| other_focus.is_focused(window)));
         let action = ShortcutAction::NextTrack;
         let bounds = cx.debug_bounds(action.label()).unwrap();
         let recorder = page.read_with(cx, |page, _| page.shortcut_focus.clone());

@@ -82,41 +82,37 @@ fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut 
     let mut unbind = Vec::new();
     let mut bind = Vec::new();
     for action in ShortcutAction::ALL {
-        let context = match action {
-            ShortcutAction::NavigateBack | ShortcutAction::NavigateForward => {
-                "LyruneShortcuts && Browsing && !Input && !ShortcutRecorder"
-            }
-            _ => "LyruneShortcuts && !Input && !ShortcutRecorder",
-        };
-        let context = Some(
-            KeyBindingContextPredicate::parse(context)
-                .expect("static shortcut context")
-                .into(),
-        );
         let previous = previous.and_then(|shortcuts| shortcuts.binding(action));
         let binding = shortcuts.binding(action);
         if binding == previous {
             continue;
         }
+        let key_binding = |key: &str, target: Box<dyn Action>| {
+            let scope = if key == "escape"
+                || matches!(
+                    action,
+                    ShortcutAction::NavigateBack | ShortcutAction::NavigateForward
+                ) {
+                "(LyruneShortcuts && Browsing)"
+            } else {
+                "LyruneShortcuts"
+            };
+            // GPUI 的 ! 检查整条焦点路径。!! 要求路径包含 scope，同时让绑定在焦点处匹配，优先于控件默认键。
+            let context = format!("!!{scope} && !Input && !ShortcutRecorder && !PopupMenu");
+            let predicate =
+                KeyBindingContextPredicate::parse(&context).expect("static shortcut context");
+            KeyBinding::load(key, target, Some(predicate.into()), false, None, cx)
+                .expect("normalized shortcut")
+        };
         let action = RunShortcut(action);
         if let Some(previous) = previous {
-            unbind.push(
-                KeyBinding::load(
-                    previous,
-                    Box::new(Unbind(action.name().into())),
-                    context.clone(),
-                    false,
-                    None,
-                    cx,
-                )
-                .expect("normalized shortcut"),
-            );
+            unbind.push(key_binding(
+                previous,
+                Box::new(Unbind(action.name().into())),
+            ));
         }
         if let Some(binding) = binding {
-            bind.push(
-                KeyBinding::load(binding, Box::new(action), context, false, None, cx)
-                    .expect("normalized shortcut"),
-            );
+            bind.push(key_binding(binding, Box::new(action)));
         }
     }
     cx.bind_keys(unbind.into_iter().chain(bind));
@@ -1100,19 +1096,6 @@ impl Render for LyruneView {
                     })
                 })
                 .on_action(cx.listener(|this, action: &RunShortcut, window, cx| {
-                    let binding = this
-                        .preferences
-                        .read(cx)
-                        .settings
-                        .shortcuts
-                        .binding(action.0);
-                    if (binding == Some("escape") && this.cover_backdrop_expanded)
-                        || (matches!(binding, Some("space" | "enter"))
-                            && !this.window_focus.is_focused(window))
-                    {
-                        cx.propagate();
-                        return;
-                    }
                     match action.0 {
                         ShortcutAction::NavigateBack => this
                             .browser

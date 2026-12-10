@@ -73,10 +73,22 @@ fn mids(tracks: &[Arc<Track>]) -> Vec<&str> {
 
 #[gpui::test]
 fn test_shortcut_dispatch(cx: &mut TestAppContext) {
+    use crate::library::PlaylistListDelegate;
+    use ShortcutAction::*;
+    use gpui_component::{
+        IndexPath,
+        button::Button,
+        list::{List, ListState},
+        menu::DropdownMenu as _,
+        tab::{Tab, TabBar},
+    };
+
     struct View {
         focus: FocusHandle,
         input: Entity<InputState>,
+        sidebar: Entity<ListState<PlaylistListDelegate>>,
         actions: Vec<ShortcutAction>,
+        tab_clicks: usize,
         browsing: bool,
     }
 
@@ -92,7 +104,27 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
                 .on_action(
                     cx.listener(|this, action: &RunShortcut, _, _| this.actions.push(action.0)),
                 )
+                .child(
+                    TabBar::new("settings-tabs")
+                        .underline()
+                        .selected_index(0)
+                        .child(
+                            Tab::new()
+                                .label("外观")
+                                .debug_selector(|| "appearance-tab".into()),
+                        )
+                        .on_click(cx.listener(|this, _, _, _| this.tab_clicks += 1)),
+                )
                 .child(Input::new(&self.input))
+                .child(
+                    Button::new("playback-menu")
+                        .label("播放")
+                        .debug_selector(|| "menu-trigger".into())
+                        .dropdown_menu(|menu, _, _| {
+                            menu.menu("下一首", Box::new(RunShortcut(NextTrack)))
+                        }),
+                )
+                .child(List::new(&self.sidebar))
         }
     }
 
@@ -111,37 +143,40 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
         View {
             focus,
             input: cx.new(|cx| InputState::new(window, cx)),
+            sidebar: cx.new(|cx| {
+                let NavigationPage::Playlist { playlist, .. } = playlist(1) else {
+                    unreachable!()
+                };
+                let mut delegate = PlaylistListDelegate::new();
+                delegate.set_playlists(vec![playlist]);
+                ListState::new(delegate, window, cx).searchable(false)
+            }),
             actions: Vec::new(),
+            tab_clicks: 0,
             browsing: true,
         }
     });
-    use ShortcutAction::*;
     let track_keys = if cfg!(target_os = "macos") {
         "cmd-left cmd-right"
     } else {
         "ctrl-left ctrl-right"
     };
+    let take_actions = |cx: &mut gpui::VisualTestContext| {
+        view.update(cx, |view, _| std::mem::take(&mut view.actions))
+    };
     cx.simulate_keystrokes(&format!("alt-left alt-right space left right {track_keys}"));
-    let mut custom = defaults.clone();
-    custom.set_binding(NavigateBack, Some("a".into()));
-    custom.set_binding(TogglePlayback, Some("b".into()));
-    cx.update(|_, cx| bind_shortcuts(&custom, Some(&defaults), cx));
-    cx.simulate_keystrokes("alt-left space a");
-
-    let input = view.read_with(cx, |view, _| view.input.clone());
-    cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
-    cx.simulate_keystrokes(&format!("a b {track_keys}"));
-    assert_eq!(input.read_with(cx, |input, _| input.value()), "ab");
-    cx.update(|window, cx| {
-        window.blur(cx);
-        view.update(cx, |view, cx| {
-            view.browsing = false;
-            cx.notify();
-        });
+    let tab = cx.debug_bounds("appearance-tab").unwrap();
+    cx.simulate_click(tab.center(), gpui::Modifiers::none());
+    cx.simulate_keystrokes("space");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
     });
-    cx.simulate_keystrokes(&format!("a b left {track_keys}"));
+    assert_eq!(view.read_with(cx, |v, _| v.tab_clicks), 1);
+    let sidebar = view.read_with(cx, |view, _| view.sidebar.clone());
+    cx.update(|window, cx| sidebar.update(cx, |list, cx| list.focus(window, cx)));
+    cx.simulate_keystrokes("space");
     assert_eq!(
-        view.read_with(cx, |view, _| view.actions.clone()),
+        take_actions(cx),
         [
             NavigateBack,
             NavigateForward,
@@ -150,12 +185,57 @@ fn test_shortcut_dispatch(cx: &mut TestAppContext) {
             SeekForward,
             PreviousTrack,
             NextTrack,
-            NavigateBack,
             TogglePlayback,
-            SeekBackward,
-            PreviousTrack,
-            NextTrack,
+            TogglePlayback,
         ]
+    );
+
+    let mut arrows = defaults.clone();
+    arrows.set_binding(TogglePlayback, Some("up".into()));
+    cx.update(|_, cx| bind_shortcuts(&arrows, Some(&defaults), cx));
+    cx.simulate_keystrokes("up");
+    assert_eq!(sidebar.read_with(cx, |list, _| list.selected_index()), None);
+    assert_eq!(take_actions(cx), [TogglePlayback]);
+
+    let trigger = cx.debug_bounds("menu-trigger").unwrap();
+    cx.simulate_click(trigger.center(), gpui::Modifiers::none());
+    cx.simulate_keystrokes("up enter");
+    assert_eq!(take_actions(cx), [NextTrack]);
+
+    let input = view.read_with(cx, |view, _| view.input.clone());
+    cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+    cx.simulate_keystrokes("up space");
+    assert_eq!(input.read_with(cx, |input, _| input.value()), " ");
+    assert!(take_actions(cx).is_empty());
+
+    let mut custom = defaults.clone();
+    custom.set_binding(NavigateBack, Some("enter".into()));
+    custom.set_binding(TogglePlayback, Some("b".into()));
+    custom.set_binding(SeekForward, Some("escape".into()));
+    cx.update(|_, cx| bind_shortcuts(&custom, Some(&arrows), cx));
+    cx.update(|window, cx| sidebar.update(cx, |list, cx| list.focus(window, cx)));
+    cx.simulate_keystrokes("up");
+    assert_eq!(
+        sidebar.read_with(cx, |list, _| list.selected_index()),
+        Some(IndexPath::new(0))
+    );
+    cx.simulate_keystrokes("alt-left space enter escape");
+    assert_eq!(take_actions(cx), [NavigateBack, SeekForward]);
+
+    cx.update(|window, cx| input.update(cx, |input, cx| input.focus(window, cx)));
+    cx.simulate_keystrokes(&format!("a b {track_keys}"));
+    assert_eq!(input.read_with(cx, |input, _| input.value()), " ab");
+    cx.update(|window, cx| {
+        window.blur(cx);
+        view.update(cx, |view, cx| {
+            view.browsing = false;
+            cx.notify();
+        });
+    });
+    cx.simulate_keystrokes(&format!("enter escape b left {track_keys}"));
+    assert_eq!(
+        take_actions(cx),
+        [TogglePlayback, SeekBackward, PreviousTrack, NextTrack]
     );
 }
 

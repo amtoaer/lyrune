@@ -90,9 +90,9 @@ gpui_platform = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10c
 gpui_platform_apple = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
 gpui-macros = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
 gpui_sum_tree = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
-gpui-base = { git = "https://github.com/amtoaer/gpui-kit", rev = "c1456e2e07dc8ff066639b84b7296838f11362d0" }
-gpui-component = { git = "https://github.com/amtoaer/gpui-kit", rev = "c1456e2e07dc8ff066639b84b7296838f11362d0" }
-gpui-kit-assets = { git = "https://github.com/amtoaer/gpui-kit", rev = "c1456e2e07dc8ff066639b84b7296838f11362d0" }
+gpui-base = { git = "https://github.com/amtoaer/gpui-kit", rev = "7f92c7042f11c2dc7dc7201607015c5a2febe5c4" }
+gpui-component = { git = "https://github.com/amtoaer/gpui-kit", rev = "7f92c7042f11c2dc7dc7201607015c5a2febe5c4" }
+gpui-kit-assets = { git = "https://github.com/amtoaer/gpui-kit", rev = "7f92c7042f11c2dc7dc7201607015c5a2febe5c4" }
 
 [workspace.metadata.release]
 release = false

@@ -1269,6 +1269,31 @@ mod tests {
                 assert!(scroll.base_handle.max_offset().y > px(0.));
             });
         }
+        let scroll = browser.read_with(cx, |browser, cx| {
+            browser
+                .track_table
+                .read(cx)
+                .vertical_scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .clone()
+        });
+        let line = cx.update(|window, cx| {
+            gpui_base::set_smooth_scrolling(true, cx);
+            window.line_height()
+        });
+        let row = cx.debug_bounds("track-row-2").unwrap();
+        cx.simulate_event(ScrollEvent {
+            position: row.center(),
+            delta: ScrollDelta::Lines(point(0., -4.)),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(-line * 4. < scroll.offset().y && scroll.offset().y < px(0.));
         cx.simulate_resize(size(px(1000.), px(1900.)));
         cx.update(|window, cx| browser.update(cx, |browser, cx| browser.navigate_back(window, cx)));
         cx.update(|window, cx| window.draw(cx).clear(cx));

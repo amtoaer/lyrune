@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use gpui::{prelude::*, *};
+use gpui_base::ScrollBounce;
 use gpui_component::{
     ActiveTheme as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -302,6 +303,9 @@ impl BrowserView {
                             .child(v_flex().w_full().gap_6().children(sections)),
                     ),
             )
+            .map(|area| {
+                ScrollBounce::new("charts-wheel", &self.charts.scroll_handle, area).enabled(false)
+            })
             .into_any_element()
     }
 
@@ -480,7 +484,11 @@ impl BrowserView {
                             .overflow_y_scroll()
                             .track_scroll(&year_scroll)
                             .children(years)
-                            .vertical_scrollbar(&year_scroll),
+                            .vertical_scrollbar(&year_scroll)
+                            .map(|area| {
+                                ScrollBounce::new("chart-years-wheel", &year_scroll, area)
+                                    .enabled(false)
+                            }),
                     )
                     .child(
                         v_flex()
@@ -494,7 +502,11 @@ impl BrowserView {
                             .overflow_y_scroll()
                             .track_scroll(&week_scroll)
                             .children(weeks)
-                            .vertical_scrollbar(&week_scroll),
+                            .vertical_scrollbar(&week_scroll)
+                            .map(|area| {
+                                ScrollBounce::new("chart-weeks-wheel", &week_scroll, area)
+                                    .enabled(false)
+                            }),
                     )
             })
             .into_any_element()

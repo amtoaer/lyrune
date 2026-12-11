@@ -364,7 +364,11 @@ impl PlayerControlsView {
                                 .with_sizing_behavior(ListSizingBehavior::Infer)
                                 .max_h(px(420.))
                                 .pr(Scrollbar::width())
-                                .track_scroll(&scroll),
+                                .track_scroll(&scroll)
+                                .map(|list| {
+                                    gpui_base::ScrollBounce::new("queue-wheel", &scroll, list)
+                                        .enabled(false)
+                                }),
                         )
                         .child(
                             div()
@@ -1047,6 +1051,7 @@ mod tests {
     #[gpui::test]
     fn test_queue_selection(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
+        cx.update(|cx| gpui_base::set_smooth_scrolling(true, cx));
         let progress = cx.new(|cx| PlaybackProgressView::new(None, font(".SystemUIFont"), cx));
         let controls = cx
             .new(|cx| PlayerControlsView::new(0.5, ColorTheme::default(), Quality::default(), cx));
@@ -1090,22 +1095,29 @@ mod tests {
             row.right(),
             viewport.right() - gpui_component::scroll::Scrollbar::width()
         );
+        let scroll = controls.read_with(cx, |view, _| {
+            view.queue_scroll.0.borrow().base_handle.clone()
+        });
+        let start = scroll.offset().y;
+        let line = cx.update(|window, _| window.line_height());
+        cx.simulate_event(gpui::ScrollEvent {
+            position: viewport.center(),
+            delta: gpui::ScrollDelta::Lines(gpui::point(0., -4.)),
+            ..Default::default()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        let partial = scroll.offset().y;
+        assert!(start - line * 4. < partial && partial < start);
         cx.simulate_event(gpui::ScrollEvent {
             position: viewport.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-200.))),
             ..Default::default()
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(
-            controls.read_with(cx, |view, _| view
-                .queue_scroll
-                .0
-                .borrow()
-                .base_handle
-                .offset()
-                .y)
-                < gpui::px(0.)
-        );
+        assert_eq!(scroll.offset().y, partial - gpui::px(200.));
         assert_eq!(
             cx.debug_bounds("queue-scrollbar-viewport").unwrap(),
             viewport

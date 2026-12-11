@@ -1412,7 +1412,11 @@ impl Render for SettingsPage {
                                         ),
                                 )),
                         ),
-                    )),
+                    ))
+                    .map(|area| {
+                        gpui_base::ScrollBounce::new(("settings-wheel", tab as usize), &self.settings_scroll_handle, area)
+                            .enabled(false)
+                    }),
             )
             .vertical_scrollbar(&self.settings_scroll_handle),
             )

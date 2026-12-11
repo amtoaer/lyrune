@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, avatar::Avatar, h_flex,
-    v_flex,
+    scroll::ScrollableElement as _, v_flex,
 };
 use lyrune_api::{
     CredentialSession, LoginEvent, ProtocolClient, QqCredential, QqQuickLogin, UserProfile,
@@ -661,7 +661,6 @@ impl LyruneView {
                         .when(single || accounts.is_empty(), |this| {
                             this.items_center().justify_center()
                         })
-                        .when(!single, |this| this.overflow_y_scroll())
                         .when(accounts.is_empty(), |this| {
                             this.text_sm()
                                 .text_color(theme.muted_foreground)
@@ -748,7 +747,16 @@ impl LyruneView {
                                     }))
                                     .into_any_element()
                             }
-                        })),
+                        }))
+                        .map(|list| {
+                            if single || accounts.is_empty() {
+                                list.into_any_element()
+                            } else {
+                                list.overflow_y_scrollbar()
+                                    .scroll_bounce(false)
+                                    .into_any_element()
+                            }
+                        }),
                 )
                 .when(
                     !account.message.is_empty() && !accounts.is_empty(),

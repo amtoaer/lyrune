@@ -17,6 +17,7 @@ use palette::{FromColor, IsWithinBounds, LinSrgb, Oklab, Srgb, convert::FromColo
 
 use crate::cache::cache_key;
 use crate::runtime::RUNTIME;
+use crate::settings::DEFAULT_LYRIC_GLOW_PERCENT;
 
 const IMAGE_CACHE_DIR: &str = "images-v1";
 const THUMBNAIL_CACHE_DIR: &str = "thumbnails-v1";
@@ -348,12 +349,23 @@ fn apply_cover_tint(image: &image::Rgba32FImage, style: BlurredCoverStyle) -> im
         .collect();
     let mean = colors.iter().map(|c| f64::from(c.l)).sum::<f64>() / colors.len() as f64;
     let strength = style.glow_percent as f32 / 100.;
-    let lightness_shift = (0.5 - base.l) * 2. * 0.08;
+    let default_strength = DEFAULT_LYRIC_GLOW_PERCENT as f32 / 100.;
+    let boost = ((strength - default_strength).max(0.) / (1. - default_strength)).powi(2);
+    let gain = 1. + 3. * boost;
+    let detail_limit = 0.055 * (1. + boost);
+    let chroma_limit = 0.082 * (1. + boost);
+    let toward_mid = (0.5 - base.l) * 2.;
+    let lightness_shift = toward_mid * 0.08 * (1. + boost);
+    let outward_gain = 1. - boost * toward_mid.abs();
     let mut background = image::RgbaImage::new(image.width(), image.height());
     for (pixel, color) in background.pixels_mut().zip(colors) {
-        let detail = ((color.l - mean as f32) * 0.24).clamp(-0.055, 0.055);
+        let mut detail = ((color.l - mean as f32) * 0.24 * gain).clamp(-detail_limit, detail_limit);
+        if detail * toward_mid < 0. {
+            detail *= outward_gain;
+        }
         let chroma = color.a.hypot(color.b);
-        let scale = (0.082 / chroma.max(0.0001)).min(0.68);
+        let chroma_gain = 0.68 * gain / (1. + 12. * boost * chroma);
+        let scale = (chroma_limit / chroma.max(0.0001)).min(chroma_gain);
         let weight = ((chroma * scale - 0.002) / 0.08).clamp(0., 1.);
         let tint = Oklab::new(
             base.l + strength * (detail + lightness_shift * weight),
@@ -634,7 +646,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::settings::{DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT};
+    use crate::settings::DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT;
 
     fn cover_style() -> BlurredCoverStyle {
         BlurredCoverStyle {
@@ -1043,8 +1055,16 @@ mod tests {
     fn neutral_covers_preserve_theme_background() {
         for gray in [0., 0.5, 1.] {
             let image = image::Rgba32FImage::from_pixel(8, 2, image::Rgba([gray, gray, gray, 1.]));
-            let image = apply_cover_tint(&image, cover_style());
-            assert!(image.pixels().all(|p| p.0 == [0x30, 0x24, 0x1f, 255]));
+            for glow_percent in [DEFAULT_LYRIC_GLOW_PERCENT, 100] {
+                let tinted = apply_cover_tint(
+                    &image,
+                    BlurredCoverStyle {
+                        glow_percent,
+                        ..cover_style()
+                    },
+                );
+                assert!(tinted.pixels().all(|p| p.0 == [0x30, 0x24, 0x1f, 255]));
+            }
         }
     }
 
@@ -1066,8 +1086,51 @@ mod tests {
             let color: Oklab = Oklab::from_color(Srgb::new(r, g, b).into_format::<f32>());
             assert!(color.a > 0.);
             let shift = (color.l - base.l) * direction;
-            assert!(shift > 0. && shift <= 0.08);
+            assert!(shift > 0. && shift <= 0.16);
         }
+    }
+
+    #[test]
+    fn high_glow_boosts_muted_colors_and_detail() {
+        let image = image::Rgba32FImage::from_fn(2, 1, |x, _| {
+            let gray = 0.3 + x as f32 * 0.08;
+            image::Rgba([gray, gray, gray + 0.04, 1.])
+        });
+        let tint = |glow_percent| {
+            let tinted = apply_cover_tint(
+                &image,
+                BlurredCoverStyle {
+                    glow_percent,
+                    ..cover_style()
+                },
+            );
+            let [b, g, r, _] = tinted.get_pixel(0, 0).0;
+            let detail = tinted.get_pixel(1, 0)[1].abs_diff(g);
+            (b.abs_diff(r), detail)
+        };
+        let (color, detail) = tint(DEFAULT_LYRIC_GLOW_PERCENT);
+        let (strong_color, strong_detail) = tint(80);
+        let (max_color, max_detail) = tint(100);
+        assert!(color < strong_color && strong_color < max_color);
+        assert!(detail < strong_detail && strong_detail < max_detail);
+        assert!(max_color - strong_color > strong_color - color);
+        assert!(max_detail >= 3 * detail);
+    }
+
+    #[test]
+    fn high_glow_keeps_blue_highlights_on_light_themes() {
+        let mut image = image::Rgba32FImage::from_pixel(2, 1, image::Rgba([0.1, 0.1, 0.1, 1.]));
+        image.put_pixel(1, 0, image::Rgba([0.25, 0.26, 0.28, 1.]));
+        let tinted = apply_cover_tint(
+            &image,
+            BlurredCoverStyle {
+                background: gpui::rgb(0xfcfcfc).into(),
+                glow_percent: 100,
+                ..cover_style()
+            },
+        );
+        let [b, _, r, _] = tinted.get_pixel(1, 0).0;
+        assert!(b > r);
     }
 
     #[test]

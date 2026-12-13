@@ -148,10 +148,13 @@ impl PlaybackQueue {
             let track = self.tracks.get(index)?;
             tracks.iter().position(|item| item.mid == track.mid)
         };
-        (
-            current.and_then(index_in_page),
-            loading.and_then(index_in_page),
-        )
+        let playing = current.and_then(index_in_page);
+        let loading = if loading == current {
+            playing
+        } else {
+            loading.and_then(index_in_page)
+        };
+        (playing, loading)
     }
 
     // 返回第一首新加入的歌曲，供队尾等待中的推荐续播使用；已有歌曲保留原位置和数据。

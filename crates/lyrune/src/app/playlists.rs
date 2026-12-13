@@ -574,10 +574,12 @@ impl BrowserView {
             .as_deref()
             .is_some_and(AudioPlayer::is_playing);
         self.track_table.update(cx, |table, cx| {
-            table
+            if table
                 .delegate_mut()
-                .set_playback_state(playing, loading, playback_active);
-            cx.notify();
+                .set_playback_state(playing, loading, playback_active)
+            {
+                cx.notify();
+            }
         });
     }
 

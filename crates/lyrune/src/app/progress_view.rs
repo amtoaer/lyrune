@@ -239,8 +239,10 @@ pub(super) fn format_playback_time(duration: Duration) -> String {
 impl Render for PlaybackProgressView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.request_frame(window, cx);
-        let theme = cx.theme().clone();
-        let monospace_font = self.input.font.clone();
+        let theme = cx.theme();
+        let border = theme.border;
+        let popover = theme.popover;
+        let primary = theme.primary;
         let duration = self.input.duration.unwrap_or_default();
         let percentage = if self.seek_preview.is_none() && !duration.is_zero() {
             progress_fraction(self.position, duration)
@@ -262,6 +264,7 @@ impl Render for PlaybackProgressView {
             window,
             cx,
         );
+        let hover_fraction = hover_fraction.filter(|_| hover_visible || hover_opacity > 0.);
         let edge_time_color = self.input.foreground;
 
         let track = SliderTrack::new(&self.slider)
@@ -273,7 +276,7 @@ impl Render for PlaybackProgressView {
                     .relative()
                     .h(px(4.))
                     .w_full()
-                    .bg(theme.border)
+                    .bg(border)
                     .active(|this| this.bg(bar_color.opacity(0.35)))
                     .child(
                         canvas(
@@ -352,8 +355,6 @@ impl Render for PlaybackProgressView {
             .w_full()
             .child(track);
 
-        let current_time = format_playback_time(self.position.min(duration));
-        let total_time = format_playback_time(duration);
         div()
             .id("player-progress")
             .absolute()
@@ -381,6 +382,9 @@ impl Render for PlaybackProgressView {
             }))
             .child(control)
             .when_some(hover_fraction, |layer, fraction| {
+                let monospace_font = self.input.font.clone();
+                let current_time = format_playback_time(self.position.min(duration));
+                let total_time = format_playback_time(duration);
                 let tooltip = div()
                     .absolute()
                     .top(px(-36.))
@@ -391,14 +395,14 @@ impl Render for PlaybackProgressView {
                     .justify_center()
                     .rounded(px(7.))
                     .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.popover)
+                    .border_color(border)
+                    .bg(popover)
                     .shadow_md()
                     .when(hover_visible, |tooltip| tooltip.occlude())
                     .font(monospace_font.clone())
                     .text_xs()
                     .font_medium()
-                    .text_color(theme.primary)
+                    .text_color(primary)
                     .child(format_playback_time(duration.mul_f32(fraction)));
                 let tooltip = if fraction <= 0.03 {
                     tooltip.left_0()

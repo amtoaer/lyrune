@@ -1155,7 +1155,7 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("封面氛围", "将封面色彩融入整个歌词页的主题背景，从左到右逐渐变淡"))
+                                        .child(setting_heading("封面氛围", "将封面色彩融入歌词页的主题背景"))
                                         .child(
                                             setting_group()
                                                 .child(number_setting(

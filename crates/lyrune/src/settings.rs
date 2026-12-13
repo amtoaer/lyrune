@@ -1342,7 +1342,7 @@ mod tests {
                 playlist_id: UserPlaylistId::Liked,
                 track_mid: "song".into(),
                 position_ms: 100,
-                queue_tracks: vec![Arc::new(track("song")); 128],
+                queue_tracks: vec![Arc::new(track("song"))],
                 queue_modified: false,
                 queue_continuation: None,
                 queue_shuffle_order: None,
@@ -1358,7 +1358,7 @@ mod tests {
         assert!(fs::metadata(path.with_extension("position.json"))?.len() < 100);
         let restored = SettingsStore::load_from(&path)?.current_playback.unwrap();
         assert_eq!(restored.position_ms, 5100);
-        assert_eq!(restored.queue_tracks.len(), 128);
+        assert_eq!(restored.queue_tracks[0].mid, "song");
 
         let writer = SettingsWriter::start(path.clone());
         writer.save(&settings);

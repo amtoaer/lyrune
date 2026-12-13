@@ -188,6 +188,7 @@ pub(super) struct PlaybackState {
     pub(super) queue_generation: u64,
     // 队列歌曲或播放顺序变化时递增；播放队列面板据此按需同步，不在每次渲染时复制队列。
     pub(super) queue_version: u64,
+    pub(super) snapshot_queue_version: Option<u64>,
     // loading 可在当前歌曲播放时预取；waiting 表示已到队尾，结果到达后需要续播。
     pub(super) recommendation_loading: bool,
     pub(super) waiting_for_recommendation: bool,
@@ -214,6 +215,7 @@ impl PlaybackState {
             queue: None,
             queue_generation: 0,
             queue_version: 0,
+            snapshot_queue_version: None,
             recommendation_loading: false,
             waiting_for_recommendation: false,
             current_track: None,
@@ -320,24 +322,27 @@ impl PlaybackState {
             && self.audio.as_deref().is_some_and(AudioPlayer::is_playing)
     }
 
+    pub(super) fn snapshot_position_ms(&mut self) -> u64 {
+        // 加载/停止时设备时钟可能仍属于上一音源；保存显式位置，不能用设备位置覆盖。
+        if self.load.track.is_none()
+            && self.started
+            && let Some(audio) = &self.audio
+        {
+            self.position = audio.position();
+        }
+        self.position.as_millis().min(u64::MAX as u128) as u64
+    }
+
     pub(super) fn snapshot(&mut self, account_id: u64) -> Option<PersistedPlayback> {
+        let position_ms = self.snapshot_position_ms();
         let queue = self.queue.as_ref()?;
         let track = queue.tracks.get(self.current_track?)?;
-        // 加载/停止时设备时钟可能仍属于上一音源；保存显式位置，不能用设备位置覆盖。
-        let position = if self.load.track.is_some() || !self.started {
-            self.position
-        } else {
-            self.audio
-                .as_deref()
-                .map(AudioPlayer::position)
-                .unwrap_or(self.position)
-        };
-        self.position = position;
+        self.snapshot_queue_version = Some(self.queue_version);
         Some(PersistedPlayback {
             account_id,
             playlist_id: queue.playlist_id.clone(),
             track_mid: track.mid.clone(),
-            position_ms: position.as_millis().min(u64::MAX as u128) as u64,
+            position_ms,
             queue_tracks: queue.tracks.clone(),
             queue_modified: queue.modified,
             queue_continuation: queue.continuation,

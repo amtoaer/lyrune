@@ -419,9 +419,7 @@ impl BrowserView {
             });
         }
         self.track_table.update(cx, |table, cx| {
-            table
-                .delegate_mut()
-                .set_tracks(tracks.clone(), has_more, loading);
+            table.delegate_mut().set_tracks(tracks, has_more, loading);
             cx.notify();
         });
         self.restore_pending_playlist_scroll(cx);
@@ -481,8 +479,10 @@ impl BrowserView {
                     .resource
                     .as_ref()
                     .is_some_and(|current| Arc::ptr_eq(current, &resource));
+                let displayed = this.track_table.read(cx).delegate().tracks().len();
                 let mut state = lock_resource(&resource);
                 state.loading = false;
+                let append = offset != 0 && state.tracks.len() == displayed;
                 let error = match result {
                     Ok(page) => {
                         state.apply_page(
@@ -496,8 +496,14 @@ impl BrowserView {
                     }
                     Err(error) => Some(format!("加载歌单失败：{error:#}")),
                 };
-                let snapshot =
-                    active.then(|| (state.playlist.clone(), state.tracks.clone(), state.has_more));
+                let snapshot = active.then(|| {
+                    let start = if append { displayed } else { 0 };
+                    (
+                        state.playlist.clone(),
+                        state.tracks[start..].to_vec(),
+                        state.has_more,
+                    )
+                });
                 drop(state);
                 if let Some((playlist, tracks, has_more)) = snapshot {
                     this.playlist.selected = Some(playlist.clone());
@@ -508,9 +514,11 @@ impl BrowserView {
                         });
                     }
                     this.track_table.update(cx, |table, cx| {
-                        table
-                            .delegate_mut()
-                            .set_tracks(tracks.clone(), has_more, false);
+                        if append {
+                            table.delegate_mut().append_tracks(tracks, has_more);
+                        } else {
+                            table.delegate_mut().set_tracks(tracks, has_more, false);
+                        }
                         cx.notify();
                     });
                     if let Some(error) = error {

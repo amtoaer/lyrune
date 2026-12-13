@@ -718,6 +718,12 @@ impl TrackTableDelegate {
         self.has_more = has_more;
     }
 
+    pub fn append_tracks(&mut self, tracks: Vec<Arc<Track>>, has_more: bool) {
+        self.tracks.extend(tracks);
+        self.loading = false;
+        self.has_more = has_more;
+    }
+
     pub fn set_loading(&mut self, loading: bool) -> bool {
         let changed = self.loading != loading;
         self.loading = loading;

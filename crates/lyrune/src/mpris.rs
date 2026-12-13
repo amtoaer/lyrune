@@ -74,6 +74,7 @@ enum MprisUpdate {
         seeked: bool,
     },
     Position(i64),
+    Volume(f32),
 }
 
 #[derive(Clone)]
@@ -94,6 +95,10 @@ impl MprisHandle {
             snapshot,
             seeked: true,
         });
+    }
+
+    pub fn update_volume(&self, volume: f32) {
+        let _ = self.updates.send(MprisUpdate::Volume(volume));
     }
 
     pub fn update_position(&self, position_micros: i64) {
@@ -268,6 +273,7 @@ fn send_command(commands: &UnboundedSender<MprisCommand>, command: MprisCommand)
 async fn apply_update(player: &Player, update: MprisUpdate) -> ZbusResult<()> {
     let (snapshot, seeked) = match update {
         MprisUpdate::State { snapshot, seeked } => (snapshot, seeked),
+        MprisUpdate::Volume(volume) => return player.set_volume(f64::from(volume)).await,
         MprisUpdate::Position(position_micros) => {
             player.set_position(Time::from_micros(position_micros));
             return Ok(());

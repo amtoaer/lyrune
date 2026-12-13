@@ -890,6 +890,7 @@ impl LyruneView {
                 self.playback
                     .update(cx, |playback, cx| playback.set_volume(volume, cx));
                 self.preferences.read(cx).save();
+                cx.notify();
             }
             PlayerAction::Quality(quality) => self.playback.update(cx, |playback, cx| {
                 playback.set_playback_quality(*quality, cx)
@@ -902,6 +903,7 @@ impl LyruneView {
             PlayerAction::Volume { value, persist } => {
                 self.playback
                     .update(cx, |playback, cx| playback.set_volume(*value, cx));
+                cx.notify();
                 if *persist {
                     self.preferences.read(cx).save();
                 }

@@ -933,19 +933,23 @@ impl Playback {
     }
 
     pub(super) fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
-        self.preferences.update(cx, |preferences, cx| {
-            preferences.settings.volume = volume.clamp(0., 1.);
-            if preferences.settings.volume > 0. {
-                preferences.settings.last_nonzero_volume = preferences.settings.volume;
+        let volume = volume.clamp(0., 1.);
+        if self.preferences.read(cx).settings.volume == volume {
+            return;
+        }
+        self.preferences.update(cx, |preferences, _| {
+            preferences.settings.volume = volume;
+            if volume > 0. {
+                preferences.settings.last_nonzero_volume = volume;
             }
-            cx.notify();
         });
         if let Some(audio) = &self.state.audio {
-            audio.set_volume(self.preferences.read(cx).settings.volume);
+            audio.set_volume(volume);
         }
         #[cfg(target_os = "linux")]
-        self.sync_mpris(false, cx);
-        cx.notify();
+        if let Some(mpris) = &self.mpris {
+            mpris.update_volume(volume);
+        }
     }
 
     pub(super) fn set_playback_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {

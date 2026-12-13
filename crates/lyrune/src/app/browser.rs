@@ -607,6 +607,10 @@ mod tests {
         assert!(before > 0);
         let navigation = browser.read_with(cx, |browser, _| browser.navigation_view.clone());
         let navigation_before = navigation.read_with(cx, |view, _| view.render_count);
+        let playback = browser.read_with(cx, |browser, _| browser.playback.clone());
+        playback.update(cx, |playback, cx| playback.set_volume(0.5, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(browser.read_with(cx, |view, _| view.render_count), before);
         for step in 1..=30 {
             host.update(cx, |host, cx| {
                 host.reveal = step as f32 * 8.;

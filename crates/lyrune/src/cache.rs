@@ -183,10 +183,16 @@ impl CacheIndex {
     }
 
     fn persisted(&self) -> PersistedCacheIndex {
+        let clean = self.initialized && self.active_writes.is_empty();
         PersistedCacheIndex {
             schema_version: CACHE_INDEX_SCHEMA_VERSION,
-            clean: self.initialized && self.active_writes.is_empty(),
-            entries: self.entries.clone(),
+            clean,
+            // 未完成的索引启动时一定会重建，只需原子写入未完成标记。
+            entries: if clean {
+                self.entries.clone()
+            } else {
+                HashMap::new()
+            },
         }
     }
 }
@@ -285,12 +291,21 @@ impl AudioCache {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<PersistedCacheIndex>(&bytes).ok())
             .filter(|index| index.schema_version == CACHE_INDEX_SCHEMA_VERSION && index.clean);
+        let from_disk = persisted.is_some();
         let entries = match persisted {
             Some(index) => index.entries,
             None => rebuild_cache_index(self.root.as_ref()).await?,
         };
 
-        self.index.lock().await.replace_entries(entries);
+        {
+            let mut index = self.index.lock().await;
+            let unchanged = from_disk && index.revision == 0;
+            index.replace_entries(entries);
+            if unchanged {
+                index.persisted_revision = index.revision;
+                return Ok(());
+            }
+        }
         self.persist_index().await
     }
 
@@ -298,6 +313,9 @@ impl AudioCache {
         let _write = self.index_write_lock.lock().await;
         let (persisted, revision) = {
             let index = self.index.lock().await;
+            if index.revision == index.persisted_revision {
+                return Ok(());
+            }
             (index.persisted(), index.revision)
         };
         tokio::fs::create_dir_all(self.root.as_ref())
@@ -379,8 +397,8 @@ impl AudioCache {
             index.active_writes.remove(key);
             index.update_entry(key.to_owned(), size_bytes, unix_timestamp_secs());
         }
-        let _ = self.persist_index().await;
         let _ = self.enforce_limit().await;
+        let _ = self.persist_index().await;
     }
 
     fn lease(&self, key: &str) -> CacheLease {
@@ -1741,7 +1759,12 @@ mod tests {
         assert!(!index.persisted().clean);
 
         index.initialized = true;
+        index.active_writes.insert("new".into());
+        assert!(!index.persisted().clean);
+        assert!(index.persisted().entries.is_empty());
+        index.active_writes.clear();
         assert!(index.persisted().clean);
+        assert_eq!(index.persisted().entries["new"].size_bytes, 4);
     }
 
     #[test]

@@ -14,13 +14,11 @@ use super::animation::frame_is_due;
 #[cfg(test)]
 use super::lyrics;
 use super::lyrics::{LyricLine, ParsedLyrics};
-use crate::http::{BLURRED_COVER_SIZE, BlurredCoverStyle, blurred_cover_image};
+use crate::http::{BlurredCoverStyle, blurred_cover_image};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::player::AudioPlayer;
 use crate::settings::{
-    DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_BACKGROUND_CHROMA,
-    DEFAULT_LYRIC_BACKGROUND_CONTRAST, DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E,
-    DEFAULT_LYRIC_TINT_PERCENT, FrameRate,
+    DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT, FrameRate,
 };
 
 const LYRIC_ANCHOR_SPACING_EM: f32 = 3.;
@@ -110,7 +108,6 @@ struct PreparedLyricRow {
     active: Arc<PreparedLyricLine>,
     translation: Option<Arc<PreparedLyricTranslation>>,
     emphasis: f32,
-    opacity: f32,
     current: bool,
     estimated_line_progress: Option<f32>,
 }
@@ -125,9 +122,16 @@ pub(super) struct CachedLyricsPanel {
     rows: Vec<PreparedLyricRow>,
 }
 
+#[derive(Clone, Copy)]
+struct LyricColors {
+    body: Hsla,
+    secondary: Hsla,
+    sung: Hsla,
+}
+
 struct PreparedLyricsElement {
     rows: Vec<PreparedLyricRow>,
-    foreground: Hsla,
+    colors: LyricColors,
     position: Duration,
 }
 
@@ -244,33 +248,9 @@ fn ruby_line_height(line: &LyricLine, narrow: bool, scale: f32) -> Pixels {
     }
 }
 
-fn lyric_line_opacity(anchor: usize, index: usize) -> f32 {
-    match index.abs_diff(anchor) {
-        0 => 1.,
-        1 => 0.72,
-        2 => 0.48,
-        3 => 0.3,
-        _ => 0.16,
-    }
-}
-
-fn interpolated_lyric_line_opacity(anchor: f32, index: usize) -> f32 {
-    let previous = anchor.floor() as usize;
-    let next = anchor.ceil() as usize;
-    let progress = anchor - previous as f32;
-    let from = lyric_line_opacity(previous, index);
-    from + (lyric_line_opacity(next, index) - from) * progress
-}
-
-pub(super) fn lyric_edge_opacity(
-    row_top: Pixels,
-    row_bottom: Pixels,
-    viewport_top: Pixels,
-    viewport_bottom: Pixels,
-) -> f32 {
-    let top = (f32::from(row_top - viewport_top) / LYRIC_EDGE_FADE_DISTANCE).clamp(0., 1.);
-    let bottom = (f32::from(viewport_bottom - row_bottom) / LYRIC_EDGE_FADE_DISTANCE).clamp(0., 1.);
-    top.min(bottom)
+pub(super) fn lyric_visibility_opacity(visible_fraction: f32) -> f32 {
+    let t = ((visible_fraction - 0.2) / (0.4 - 0.2)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
 }
 
 impl PreparedLyricLine {
@@ -585,6 +565,7 @@ impl PreparedLyricsElement {
         line_height: Pixels,
         color: Hsla,
         scale: f32,
+        fade: GlyphFade,
         window: &mut Window,
     ) -> anyhow::Result<()> {
         let baseline = (line_height / scale - layout.ascent - layout.descent) / 2. + layout.ascent;
@@ -597,7 +578,7 @@ impl PreparedLyricsElement {
             for run in &layout.runs {
                 for glyph in &run.glyphs {
                     if glyph.is_emoji {
-                        window.paint_emoji(
+                        window.paint_emoji_with_fade(
                             point(
                                 origin.x + glyph.position.x * scale,
                                 origin.y + (baseline + glyph.position.y) * scale,
@@ -605,9 +586,10 @@ impl PreparedLyricsElement {
                             run.font_id,
                             glyph.id,
                             layout.font_size * scale,
+                            fade,
                         )?;
                     } else {
-                        window.paint_glyph_with_transformation(
+                        window.paint_glyph_with_transformation_and_fade(
                             point(
                                 origin.x + glyph.position.x,
                                 origin.y + baseline + glyph.position.y,
@@ -617,6 +599,7 @@ impl PreparedLyricsElement {
                             layout.font_size,
                             transformation,
                             color,
+                            fade,
                         )?;
                     }
                 }
@@ -633,8 +616,9 @@ impl PreparedLyricsElement {
         style: LyricLayoutStyle,
         opacity: f32,
         target_font_size: Pixels,
-        foreground: Hsla,
+        colors: LyricColors,
         position: Duration,
+        fade: GlyphFade,
         window: &mut Window,
     ) -> anyhow::Result<()> {
         if opacity <= 0.001 {
@@ -647,72 +631,40 @@ impl PreparedLyricsElement {
         let height = ruby_line_height + line_height;
         let origin = point(origin.x, origin.y + (bounds.size.height - height) / 2.);
         let base_origin_y = origin.y + ruby_line_height;
-        let base_color = foreground.opacity(
-            opacity
-                * if style == LyricLayoutStyle::Active && line.has_word_timing {
-                    0.42
-                } else {
-                    1.
-                },
-        );
-        let highlight_color = foreground.opacity(opacity);
-        let ruby_color = foreground.opacity(opacity * 0.78);
+        let base_color = colors.body.opacity(opacity);
+        let highlight_color = colors.sung.opacity(opacity);
+        let ruby_color = colors.secondary.opacity(opacity);
         let mut x = origin.x;
 
         for fragment in &line.fragments {
             let text_width = fragment.layout.width * scale;
             let fragment_width = PreparedLyricLine::fragment_width(fragment, scale);
             let text_origin = point(x + (fragment_width - text_width) / 2., base_origin_y);
-            if style == LyricLayoutStyle::Active && line.has_word_timing {
-                if let Some((start, end)) = fragment.timing {
-                    let progress = lyric_highlight_progress(start, end, position);
-                    if progress <= 0. {
-                        Self::paint_layout(
-                            &fragment.layout,
-                            text_origin,
-                            line_height,
-                            base_color,
-                            scale,
-                            window,
-                        )?;
-                    } else if progress >= 1. {
-                        Self::paint_layout(
-                            &fragment.layout,
-                            text_origin,
-                            line_height,
-                            highlight_color,
-                            scale,
-                            window,
-                        )?;
-                    } else {
-                        Self::paint_layout(
-                            &fragment.layout,
-                            text_origin,
-                            line_height,
-                            base_color,
-                            scale,
-                            window,
-                        )?;
-                        let highlight_bounds = Bounds::new(
-                            point(text_origin.x, bounds.top()),
-                            size(text_width * progress, bounds.size.height),
-                        );
-                        window.with_content_mask(
-                            Some(ContentMask {
-                                bounds: highlight_bounds,
-                            }),
-                            |window| {
-                                Self::paint_layout(
-                                    &fragment.layout,
-                                    text_origin,
-                                    line_height,
-                                    highlight_color,
-                                    scale,
-                                    window,
-                                )
-                            },
-                        )?;
-                    }
+            if style == LyricLayoutStyle::Active
+                && line.has_word_timing
+                && let Some((start, end)) = fragment.timing
+            {
+                let progress = lyric_highlight_progress(start, end, position);
+                if progress <= 0. {
+                    Self::paint_layout(
+                        &fragment.layout,
+                        text_origin,
+                        line_height,
+                        base_color,
+                        scale,
+                        fade,
+                        window,
+                    )?;
+                } else if progress >= 1. {
+                    Self::paint_layout(
+                        &fragment.layout,
+                        text_origin,
+                        line_height,
+                        highlight_color,
+                        scale,
+                        fade,
+                        window,
+                    )?;
                 } else {
                     Self::paint_layout(
                         &fragment.layout,
@@ -720,7 +672,28 @@ impl PreparedLyricsElement {
                         line_height,
                         base_color,
                         scale,
+                        fade,
                         window,
+                    )?;
+                    let highlight_bounds = Bounds::new(
+                        point(text_origin.x, bounds.top()),
+                        size(text_width * progress, bounds.size.height),
+                    );
+                    window.with_content_mask(
+                        Some(ContentMask {
+                            bounds: highlight_bounds,
+                        }),
+                        |window| {
+                            Self::paint_layout(
+                                &fragment.layout,
+                                text_origin,
+                                line_height,
+                                highlight_color,
+                                scale,
+                                fade,
+                                window,
+                            )
+                        },
                     )?;
                 }
             } else {
@@ -728,8 +701,9 @@ impl PreparedLyricsElement {
                     &fragment.layout,
                     text_origin,
                     line_height,
-                    highlight_color,
+                    base_color,
                     scale,
+                    fade,
                     window,
                 )?;
             }
@@ -741,6 +715,7 @@ impl PreparedLyricsElement {
                     ruby_line_height,
                     ruby_color,
                     scale,
+                    fade,
                     window,
                 )?;
             }
@@ -800,52 +775,63 @@ impl Element for PreparedLyricsElement {
         window: &mut Window,
         _cx: &mut App,
     ) {
-        let viewport_bounds = window.content_mask().bounds;
-        let visible_bounds = bounds.intersect(&viewport_bounds);
-        if visible_bounds.is_empty() {
+        let viewport = window.content_mask().bounds;
+        let visible = bounds.intersect(&viewport);
+        if visible.is_empty() {
             return;
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for row in &self.rows {
-                let emphasis = row.emphasis.clamp(0., 1.);
-                let target_font_size =
-                    row.normal.font_size + (row.active.font_size - row.normal.font_size) * emphasis;
-                let horizontal_offset = if row.current {
-                    let scale = f32::from(target_font_size) / f32::from(row.active.font_size);
-                    let line_width = row.active.width(scale);
-                    let playhead_x =
-                        row.active
-                            .timed_playhead_x(self.position, scale)
-                            .or_else(|| {
-                                row.estimated_line_progress
-                                    .map(|progress| line_width * progress)
-                            });
-                    playhead_x.map_or(px(0.), |playhead_x| {
-                        lyric_horizontal_scroll_offset(line_width, bounds.size.width, playhead_x)
-                    })
-                } else {
-                    px(0.)
-                };
-                let row_bounds = Bounds::new(
-                    point(bounds.origin.x, bounds.origin.y + row.top),
-                    size(bounds.size.width, row.height),
-                );
-                if !row_bounds.intersects(&visible_bounds) {
-                    continue;
-                }
-                let edge_opacity = lyric_edge_opacity(
-                    row_bounds.top(),
-                    row_bounds.bottom(),
-                    viewport_bounds.top(),
-                    viewport_bounds.bottom(),
-                );
-                if edge_opacity <= 0.001 {
-                    continue;
-                }
-                let opacity = row.opacity * edge_opacity;
-                let lyric_height = row.normal.height().max(row.active.height());
-                let lyric_bounds =
-                    Bounds::new(row_bounds.origin, size(row_bounds.size.width, lyric_height));
+        let visible_rows = self.rows.iter().filter_map(|row| {
+            let top = bounds.top() + row.top;
+            let visible_height = (top + row.height).min(visible.bottom()) - top.max(visible.top());
+            let visibility =
+                lyric_visibility_opacity(f32::from(visible_height) / f32::from(row.height));
+            (visibility > 0.).then_some((row, visibility))
+        });
+        let mut rows = visible_rows.enumerate().peekable();
+        while let Some((i, (row, visibility))) = rows.next() {
+            let row_bounds = Bounds::new(
+                point(bounds.left(), bounds.top() + row.top),
+                size(bounds.size.width, row.height),
+            );
+            let emphasis = row.emphasis.clamp(0., 1.);
+            let target_font_size =
+                row.normal.font_size + (row.active.font_size - row.normal.font_size) * emphasis;
+            let horizontal_offset = if row.current {
+                let scale = f32::from(target_font_size) / f32::from(row.active.font_size);
+                let line_width = row.active.width(scale);
+                let playhead_x = row
+                    .active
+                    .timed_playhead_x(self.position, scale)
+                    .or_else(|| {
+                        row.estimated_line_progress
+                            .map(|progress| line_width * progress)
+                    });
+                playhead_x.map_or(px(0.), |playhead_x| {
+                    lyric_horizontal_scroll_offset(line_width, bounds.size.width, playhead_x)
+                })
+            } else {
+                px(0.)
+            };
+            let lyric_height = row.normal.height().max(row.active.height());
+            let lyric_bounds =
+                Bounds::new(row_bounds.origin, size(row_bounds.size.width, lyric_height));
+            let first = i == 0;
+            let last = rows.peek().is_none();
+            let fade = if first || last {
+                let scale = window.scale_factor();
+                GlyphFade::vertical(
+                    first.then(|| viewport.top().scale(scale)),
+                    last.then(|| viewport.bottom().scale(scale)),
+                    px(LYRIC_EDGE_FADE_DISTANCE)
+                        .min(viewport.size.height / 2.)
+                        .scale(scale),
+                    visibility,
+                )
+            } else {
+                GlyphFade::default()
+            };
+            let clip = row_bounds.intersect(&visible);
+            window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                 let _ = Self::paint_line(
                     &row.normal,
                     point(
@@ -854,10 +840,11 @@ impl Element for PreparedLyricsElement {
                     ),
                     lyric_bounds,
                     LyricLayoutStyle::Normal,
-                    opacity * (1. - emphasis),
+                    1. - emphasis,
                     target_font_size,
-                    self.foreground,
+                    self.colors,
                     self.position,
+                    fade,
                     window,
                 );
                 let _ = Self::paint_line(
@@ -868,10 +855,11 @@ impl Element for PreparedLyricsElement {
                     ),
                     lyric_bounds,
                     LyricLayoutStyle::Active,
-                    opacity * emphasis,
+                    emphasis,
                     target_font_size,
-                    self.foreground,
+                    self.colors,
                     self.position,
+                    fade,
                     window,
                 );
                 if let Some(translation) = &row.translation {
@@ -879,13 +867,14 @@ impl Element for PreparedLyricsElement {
                         &translation.layout,
                         point(row_bounds.origin.x, lyric_bounds.bottom() + px(4.)),
                         translation.line_height,
-                        self.foreground.opacity(opacity * 0.72),
+                        self.colors.secondary,
                         1.,
+                        fade,
                         window,
                     );
                 }
-            }
-        });
+            });
+        }
     }
 }
 
@@ -919,10 +908,7 @@ pub(super) struct LyricsInput {
     pub(super) font: Font,
     pub(super) font_scale: u32,
     pub(super) line_spacing: u32,
-    pub(super) background_max_delta_e: f32,
-    pub(super) background_chroma: f32,
-    pub(super) tint_percent: u32,
-    pub(super) background_contrast: f32,
+    pub(super) glow_percent: u32,
     pub(super) background_blur_percent: u32,
     pub(super) highlight_frame_rate: FrameRate,
     pub(super) scroll_frame_rate: FrameRate,
@@ -987,9 +973,9 @@ impl BackdropSwitch {
 #[derive(Clone, PartialEq)]
 struct BackdropFrame {
     cover_opacity: f32,
-    current: Option<(Arc<RenderImage>, f32)>,
+    glow_opacity: f32,
+    current: Option<Arc<RenderImage>>,
     previous: Option<Arc<RenderImage>>,
-    foreground: Hsla,
 }
 
 pub(super) struct LyricsView {
@@ -1028,10 +1014,7 @@ impl LyricsView {
                 font,
                 font_scale: 100,
                 line_spacing: 100,
-                background_max_delta_e: DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E,
-                background_chroma: DEFAULT_LYRIC_BACKGROUND_CHROMA,
-                tint_percent: DEFAULT_LYRIC_TINT_PERCENT,
-                background_contrast: DEFAULT_LYRIC_BACKGROUND_CONTRAST,
+                glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
                 background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
                 highlight_frame_rate: FrameRate::Fps60,
                 scroll_frame_rate: FrameRate::Fps60,
@@ -1255,12 +1238,16 @@ impl LyricsView {
     fn render_lyrics_panel(
         &mut self,
         mid: &str,
-        foreground: Hsla,
         compact: bool,
         narrow: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let colors = LyricColors {
+            body: cx.theme().foreground,
+            secondary: cx.theme().secondary_foreground,
+            sung: cx.theme().primary,
+        };
         let message = |title: &str, detail: Option<String>| {
             v_flex()
                 .absolute()
@@ -1268,7 +1255,7 @@ impl LyricsView {
                 .left_0()
                 .right_0()
                 .gap_2()
-                .text_color(foreground)
+                .text_color(colors.body)
                 .child(
                     div()
                         .text_size(if narrow { px(24.) } else { px(28.) })
@@ -1280,7 +1267,7 @@ impl LyricsView {
                         div()
                             .line_clamp(2)
                             .text_base()
-                            .text_color(foreground.opacity(0.68))
+                            .text_color(colors.secondary)
                             .child(detail),
                     )
                 })
@@ -1373,7 +1360,6 @@ impl LyricsView {
                 .take(render_end - render_start)
                 .map(|(index, line)| {
                     let current = active == Some(index);
-                    let opacity = interpolated_lyric_line_opacity(style_anchor, index);
                     let emphasis = active.map_or(0., |_| {
                         (1. - (index as f32 - style_anchor).abs()).clamp(0., 1.)
                     });
@@ -1424,7 +1410,6 @@ impl LyricsView {
                         active: active_layout,
                         translation,
                         emphasis,
-                        opacity,
                         current,
                         estimated_line_progress,
                     }
@@ -1455,7 +1440,7 @@ impl LyricsView {
             .mt(cached.render_offset - cached.scroll_offset)
             .child(PreparedLyricsElement {
                 rows: cached.rows.clone(),
-                foreground,
+                colors,
                 position: cached.highlight_position,
             })
             .into_any_element()
@@ -1466,28 +1451,27 @@ impl LyricsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Hsla> {
-        let backdrop_style = BlurredCoverStyle {
+        let style = BlurredCoverStyle {
             background: cx.theme().background,
-            foreground: cx.theme().foreground,
-            max_delta_e: self.input.background_max_delta_e,
-            chroma: self.input.background_chroma,
-            tint_percent: self.input.tint_percent,
-            contrast: self.input.background_contrast,
+            glow_percent: self.input.glow_percent,
             blur_percent: self.input.background_blur_percent,
         };
+        let show_glow = style.glow_percent > 0;
 
-        if self.input.visible
+        if show_glow
+            && self.input.visible
             && self.window_visible
             && let Some(url) = self.input.preload_cover_url.as_deref()
             && self.input.cover_url.as_deref() != Some(url)
         {
-            let _ = blurred_cover_image(url, backdrop_style, window, cx);
+            let _ = blurred_cover_image(url, style, window, cx);
         }
         let now = cx.background_executor().now();
         // 背景就绪的这一帧也是大封面叠化的起点。
         if let Some(url) = self.backdrop.pending.clone()
-            && (!self.backdrop.watching
-                || blurred_cover_image(&url, backdrop_style, window, cx).is_some())
+            && (!show_glow
+                || !self.backdrop.watching
+                || blurred_cover_image(&url, style, window, cx).is_some())
         {
             self.backdrop.commit();
             self.switch_started_at = Some(now);
@@ -1498,18 +1482,19 @@ impl LyricsView {
                 .input
                 .cover_url
                 .as_ref()
-                .map(|url| self.backdrop.current.as_ref().unwrap_or(url).clone());
+                .map(|url| self.backdrop.current.as_ref().unwrap_or(url));
             let opacity = |duration: Duration| {
                 self.switch_started_at.map_or(1., |start| {
                     ease_out_cubic(now.duration_since(start).as_secs_f32() / duration.as_secs_f32())
                 })
             };
             let animate = self.input.expanded && !cx.reduce_motion();
-            let current_backdrop_opacity = if animate && self.backdrop.previous.is_some() {
-                opacity(LYRIC_TRACK_SWITCH_DURATION)
-            } else {
-                1.
-            };
+            let current_backdrop_opacity =
+                if show_glow && animate && self.backdrop.previous.is_some() {
+                    opacity(LYRIC_TRACK_SWITCH_DURATION)
+                } else {
+                    1.
+                };
             let cover_opacity = if !animate || self.previous_cover.is_none() {
                 1.
             } else if self.backdrop.pending.is_some() {
@@ -1528,30 +1513,19 @@ impl LyricsView {
             {
                 window.request_animation_frame();
             }
-            // 与上方就绪判断在同一层取图，共用同一份生成结果。
-            let current_backdrop = current_backdrop_url.and_then(|url| {
-                blurred_cover_image(&url, backdrop_style, window, cx).and_then(Result::ok)
-            });
-            let previous_backdrop = self.backdrop.previous.clone().and_then(|url| {
-                blurred_cover_image(&url, backdrop_style, window, cx).and_then(Result::ok)
-            });
-            let mut lyric_foreground = previous_backdrop
-                .as_ref()
-                .map_or(backdrop_style.foreground, |cover| cover.foreground);
-            if let Some(cover) = &current_backdrop {
-                lyric_foreground = lyric_foreground
-                    .to_rgb()
-                    .blend(cover.foreground.to_rgb().opacity(current_backdrop_opacity))
-                    .into();
-            }
+            let mut glow = |url: Option<&String>| {
+                url.filter(|_| show_glow).and_then(|url| {
+                    blurred_cover_image(url, style, window, cx).and_then(Result::ok)
+                })
+            };
             BackdropFrame {
                 cover_opacity,
-                current: current_backdrop.map(|cover| (cover.image, current_backdrop_opacity)),
-                previous: previous_backdrop.map(|cover| cover.image),
-                foreground: lyric_foreground,
+                glow_opacity: current_backdrop_opacity,
+                current: glow(current_backdrop_url),
+                previous: glow(self.backdrop.previous.as_ref()),
             }
         });
-        let foreground = frame.as_ref().map(|frame| frame.foreground);
+        let foreground = frame.as_ref().map(|_| cx.theme().foreground);
         if self.backdrop_frame != frame {
             self.backdrop_frame = frame;
             cx.notify();
@@ -1561,6 +1535,7 @@ impl LyricsView {
 
     fn render_cover_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let available_height = (window.viewport_size().height - px(PLAYER_BAR_HEIGHT)).max(px(0.));
+        let lyric_margin = px(64.) + available_height * 0.05;
         let viewport_width = f32::from(window.viewport_size().width);
         let compact = viewport_width < 1120.;
         let narrow = viewport_width < 900.;
@@ -1571,17 +1546,8 @@ impl LyricsView {
         match (!self.input.mid.is_empty()).then(|| self.input.mid.clone()) {
             Some(track_mid) => {
                 let frame = self.backdrop_frame.clone();
-                let lyric_foreground = frame
-                    .as_ref()
-                    .map_or(theme.foreground, |frame| frame.foreground);
-                let lyrics = self.render_lyrics_panel(
-                    &track_mid,
-                    lyric_foreground,
-                    compact,
-                    narrow,
-                    window,
-                    cx,
-                );
+                let lyric_foreground = theme.foreground;
+                let lyrics = self.render_lyrics_panel(&track_mid, compact, narrow, window, cx);
                 let cover_opacity = frame.as_ref().map_or(1., |frame| frame.cover_opacity);
                 let collapse_button = if client_decorations {
                     div()
@@ -1630,111 +1596,64 @@ impl LyricsView {
                 };
                 let collapse_top = if client_decorations { px(18.) } else { px(24.) };
                 let collapse_left = if client_decorations { px(16.) } else { px(24.) };
-                // 放大后裁掉至少一个源像素，避免线性采样混入纹理外的透明像素。
-                // 外扩会同时增大图片宽度，分母扣除两侧各一个源像素。
-                let backdrop_padding =
-                    px((viewport_width / (BLURRED_COVER_SIZE - 2) as f32).ceil());
-                let backdrop_images = div()
-                    .absolute()
-                    .inset_0()
-                    .overflow_hidden()
-                    .when_some(
-                        frame.as_ref().and_then(|frame| frame.previous.clone()),
-                        |images, image| {
-                            images.child(
-                                div()
-                                    .absolute()
-                                    .top(-backdrop_padding)
-                                    .right(-backdrop_padding)
-                                    .bottom(-backdrop_padding)
-                                    .left(-backdrop_padding)
-                                    .child(img(image).size_full().object_fit(ObjectFit::Cover)),
-                            )
-                        },
-                    )
-                    .when_some(
-                        frame.and_then(|frame| frame.current),
-                        |images, (image, opacity)| {
-                            images.child(
-                                div()
-                                    .absolute()
-                                    .top(-backdrop_padding)
-                                    .right(-backdrop_padding)
-                                    .bottom(-backdrop_padding)
-                                    .left(-backdrop_padding)
-                                    .opacity(opacity)
-                                    .child(img(image).size_full().object_fit(ObjectFit::Cover)),
-                            )
-                        },
-                    );
-                let content = h_flex()
-                    .absolute()
-                    .inset_0()
-                    .items_center()
-                    .justify_center()
-                    .px(if narrow {
-                        px(48.)
-                    } else if compact {
-                        px(64.)
-                    } else {
-                        px(96.)
-                    })
-                    .pt(px(84.))
-                    .pb(px(56.))
-                    .child(
-                        h_flex()
-                            .size_full()
-                            .max_w(px(1500.))
-                            .items_center()
-                            .justify_center()
-                            .gap(if compact { px(64.) } else { px(96.) })
-                            .when_some(cover_size, |layout, cover_size| {
-                                let cover_radius = px(20.);
-                                layout.child(
-                                    div()
-                                        .relative()
-                                        .size(cover_size)
-                                        .flex_shrink_0()
-                                        .rounded(cover_radius)
-                                        .overflow_hidden()
-                                        .shadow_2xl()
-                                        .bg(theme.muted)
-                                        .when_some(self.previous_cover.clone(), |cover, image| {
-                                            cover.child(
-                                                img(image)
-                                                    .absolute()
-                                                    .inset_0()
-                                                    .size_full()
-                                                    .rounded(cover_radius)
-                                                    .object_fit(ObjectFit::Cover),
-                                            )
-                                        })
-                                        .when_some(
-                                            self.input.cover_image.clone(),
-                                            |cover, image| {
-                                                cover.child(
-                                                    img(image)
-                                                        .absolute()
-                                                        .inset_0()
-                                                        .size_full()
-                                                        .rounded(cover_radius)
-                                                        .object_fit(ObjectFit::Cover)
-                                                        .opacity(cover_opacity),
-                                                )
-                                            },
-                                        ),
-                                )
-                            })
-                            .child(
+                let gap = if compact { px(64.) } else { px(96.) };
+                let padding = if narrow {
+                    px(48.)
+                } else {
+                    gap.max((window.viewport_size().width - px(1500.)) / 2.)
+                };
+                let content = h_flex().absolute().inset_0().px(padding).child(
+                    h_flex()
+                        .relative()
+                        .top(px(14.))
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .gap(gap)
+                        .when_some(cover_size, |layout, cover_size| {
+                            let cover_radius = px(20.);
+                            layout.child(
                                 div()
                                     .relative()
-                                    .h_full()
-                                    .min_w_0()
-                                    .flex_1()
+                                    .size(cover_size)
+                                    .flex_shrink_0()
+                                    .rounded(cover_radius)
                                     .overflow_hidden()
-                                    .child(lyrics),
-                            ),
-                    );
+                                    .shadow_2xl()
+                                    .bg(theme.muted)
+                                    .when_some(self.previous_cover.clone(), |cover, image| {
+                                        cover.child(
+                                            img(image)
+                                                .absolute()
+                                                .inset_0()
+                                                .size_full()
+                                                .rounded(cover_radius)
+                                                .object_fit(ObjectFit::Cover),
+                                        )
+                                    })
+                                    .when_some(self.input.cover_image.clone(), |cover, image| {
+                                        cover.child(
+                                            img(image)
+                                                .absolute()
+                                                .inset_0()
+                                                .size_full()
+                                                .rounded(cover_radius)
+                                                .object_fit(ObjectFit::Cover)
+                                                .opacity(cover_opacity),
+                                        )
+                                    }),
+                            )
+                        })
+                        .child(
+                            div()
+                                .relative()
+                                .h((available_height - lyric_margin * 2.).max(px(0.)))
+                                .min_w_0()
+                                .flex_1()
+                                .overflow_hidden()
+                                .child(lyrics),
+                        ),
+                );
 
                 div()
                     .id("lyrics-drag-region")
@@ -1744,7 +1663,31 @@ impl LyricsView {
                     .bottom_0()
                     .h(available_height)
                     .bg(theme.background)
-                    .child(backdrop_images)
+                    .when_some(frame, |region, frame| {
+                        let fade =
+                            ImageFade::horizontal(0.2, 0.78, theme.background.to_rgb().alpha(0.4));
+                        let backdrop = |image, opacity| {
+                            img(image)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover)
+                                .image_fade(fade)
+                                .opacity(opacity)
+                        };
+                        let previous_opacity = if frame.current.is_some() {
+                            1.
+                        } else {
+                            1. - frame.glow_opacity
+                        };
+                        region
+                            .when_some(frame.previous, |region, image| {
+                                region.child(backdrop(image, previous_opacity))
+                            })
+                            .when_some(frame.current, |region, image| {
+                                region.child(backdrop(image, frame.glow_opacity))
+                            })
+                    })
                     .child(content)
                     .child(
                         div()
@@ -1809,13 +1752,11 @@ mod tests {
         LYRIC_TRACK_SWITCH_DURATION, LyricsContent, LyricsInput, LyricsView, lyrics,
     };
     use crate::settings::{
-        DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_BACKGROUND_CHROMA,
-        DEFAULT_LYRIC_BACKGROUND_CONTRAST, DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E,
-        DEFAULT_LYRIC_TINT_PERCENT, FrameRate,
+        DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT, FrameRate,
     };
     use gpui::{
         AppContext as _, Context, Entity, IntoElement, Render, RenderImage, TestAppContext,
-        VisualTestContext, Window, font, px, white,
+        VisualTestContext, Window, font, px,
     };
     use std::sync::Arc;
     use std::time::Duration;
@@ -1955,7 +1896,7 @@ mod tests {
                     view.update(cx, |view, cx| {
                         view.position = position;
                         view.advance_lyric_frames(cx.background_executor().now(), false);
-                        let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                        let _ = view.render_lyrics_panel("test", true, false, window, cx);
                         let cache = view.cached_lyrics_panel.as_ref().unwrap();
                         (
                             cache.scroll_offset,
@@ -2081,12 +2022,12 @@ mod tests {
             cx.update(|window, cx| {
                 view.update(cx, |view, cx| {
                     view.set_input(input(true), Duration::ZERO, cx);
-                    let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                    let _ = view.render_lyrics_panel("test", true, false, window, cx);
                     if !visible {
                         view.set_input(input(false), Duration::ZERO, cx);
                     }
                     view.set_input(input(true), Duration::from_millis(1100), cx);
-                    let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                    let _ = view.render_lyrics_panel("test", true, false, window, cx);
                     view.cached_lyrics_panel.as_ref().unwrap().style_anchor
                 })
             })
@@ -2114,10 +2055,7 @@ mod tests {
             font: font(".SystemUIFont"),
             font_scale: 100,
             line_spacing: 100,
-            background_max_delta_e: DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E,
-            background_chroma: DEFAULT_LYRIC_BACKGROUND_CHROMA,
-            tint_percent: DEFAULT_LYRIC_TINT_PERCENT,
-            background_contrast: DEFAULT_LYRIC_BACKGROUND_CONTRAST,
+            glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
             highlight_frame_rate: FrameRate::Display,
             scroll_frame_rate: FrameRate::Display,
@@ -2129,16 +2067,16 @@ mod tests {
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
                 view.set_input(input(), Duration::ZERO, cx);
-                let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                let _ = view.render_lyrics_panel("test", true, false, window, cx);
                 view.set_input(input(), Duration::from_millis(1500), cx);
-                let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                let _ = view.render_lyrics_panel("test", true, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.highlight_position, Duration::from_millis(1500));
                 let old_offset = cache.scroll_offset;
                 let mut next = input();
                 next.line_spacing = 120;
                 view.set_input(next, Duration::from_millis(1500), cx);
-                let _ = view.render_lyrics_panel("test", white(), true, false, window, cx);
+                let _ = view.render_lyrics_panel("test", true, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert!(cache.scroll_offset > old_offset);
                 assert_eq!(cache.scroll_offset, view.lyric_layout_cache.rows[1].anchor);
@@ -2177,7 +2115,7 @@ mod tests {
                     (50, [60.2, 74.4, 89.4, 65.4]),
                 ] {
                     view.input.line_spacing = spacing;
-                    let _ = view.render_lyrics_panel("test", white(), false, false, window, cx);
+                    let _ = view.render_lyrics_panel("test", false, false, window, cx);
                     for (rows, expected) in view.lyric_layout_cache.rows[..8]
                         .as_chunks::<2>()
                         .0
@@ -2209,7 +2147,7 @@ mod tests {
                 view.input.visible = true;
                 view.input.advancing = true;
                 view.reset_lyric_animation_frames();
-                let _ = view.render_lyrics_panel("test", white(), false, false, window, cx);
+                let _ = view.render_lyrics_panel("test", false, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.scroll_offset, view.lyric_layout_cache.rows[50].anchor);
                 assert!(cache.rows.len() < lyrics.lines.len());
@@ -2234,7 +2172,7 @@ mod tests {
                     None,
                     None,
                 )));
-                let _ = view.render_lyrics_panel("test", white(), false, false, window, cx);
+                let _ = view.render_lyrics_panel("test", false, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.rows.len(), 1);
                 assert_eq!(cache.scroll_anchor, 0.);

@@ -25,12 +25,8 @@ pub const MAX_NAVIGATION_HISTORY_LIMIT: usize = 100;
 pub const DEFAULT_SCALE_PERCENT: u32 = 100;
 pub const MIN_SCALE_PERCENT: u32 = 50;
 pub const MAX_LYRIC_SCALE_PERCENT: u32 = 300;
-pub const DEFAULT_LYRIC_BACKGROUND_CHROMA: f32 = 0.12;
-pub const DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E: f32 = 0.25;
-pub const DEFAULT_LYRIC_TINT_PERCENT: u32 = 50;
-pub const DEFAULT_LYRIC_BACKGROUND_CONTRAST: f32 = 45.;
-pub const MAX_LYRIC_BACKGROUND_CONTRAST_LC: f32 = 108.;
-pub const DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 10;
+pub const DEFAULT_LYRIC_GLOW_PERCENT: u32 = 65;
+pub const DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 15;
 pub const MAX_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 20;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -414,10 +410,7 @@ pub struct AppSettings {
     pub lyric_font_families: Vec<String>,
     pub lyric_font_scale: u32,
     pub lyric_line_spacing: u32,
-    pub lyric_background_max_delta_e: f32,
-    pub lyric_background_chroma: f32,
-    pub lyric_tint_percent: u32,
-    pub lyric_background_contrast_lc: f32,
+    pub lyric_glow_percent: u32,
     pub lyric_background_blur_percent: u32,
     pub audio_cache_limit_gb: u64,
     pub image_cache_capacity: usize,
@@ -456,10 +449,7 @@ impl Default for AppSettings {
             lyric_font_families: default_lyric_font_families(),
             lyric_font_scale: DEFAULT_SCALE_PERCENT,
             lyric_line_spacing: DEFAULT_SCALE_PERCENT,
-            lyric_background_max_delta_e: DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E,
-            lyric_background_chroma: DEFAULT_LYRIC_BACKGROUND_CHROMA,
-            lyric_tint_percent: DEFAULT_LYRIC_TINT_PERCENT,
-            lyric_background_contrast_lc: DEFAULT_LYRIC_BACKGROUND_CONTRAST,
+            lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             lyric_background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
             audio_cache_limit_gb: DEFAULT_AUDIO_CACHE_LIMIT_GB,
             image_cache_capacity: DEFAULT_IMAGE_CACHE_CAPACITY,
@@ -502,23 +492,7 @@ impl AppSettings {
         self.lyric_line_spacing = self
             .lyric_line_spacing
             .clamp(MIN_SCALE_PERCENT, MAX_LYRIC_SCALE_PERCENT);
-        self.lyric_background_max_delta_e = if self.lyric_background_max_delta_e.is_finite() {
-            self.lyric_background_max_delta_e.clamp(0., 1.)
-        } else {
-            DEFAULT_LYRIC_BACKGROUND_MAX_DELTA_E
-        };
-        self.lyric_tint_percent = self.lyric_tint_percent.min(100);
-        self.lyric_background_chroma = if self.lyric_background_chroma.is_finite() {
-            self.lyric_background_chroma.clamp(0., 0.4)
-        } else {
-            DEFAULT_LYRIC_BACKGROUND_CHROMA
-        };
-        self.lyric_background_contrast_lc = if self.lyric_background_contrast_lc.is_finite() {
-            self.lyric_background_contrast_lc
-                .clamp(0., MAX_LYRIC_BACKGROUND_CONTRAST_LC)
-        } else {
-            DEFAULT_LYRIC_BACKGROUND_CONTRAST
-        };
+        self.lyric_glow_percent = self.lyric_glow_percent.min(100);
         self.lyric_background_blur_percent = self
             .lyric_background_blur_percent
             .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
@@ -907,11 +881,8 @@ mod tests {
         assert_eq!(settings.lyric_font_families, [".SystemUIFont"]);
         assert_eq!(settings.lyric_font_scale, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
-        assert_eq!(settings.lyric_background_chroma, 0.12);
-        assert_eq!(settings.lyric_background_max_delta_e, 0.25);
-        assert_eq!(settings.lyric_tint_percent, 50);
-        assert_eq!(settings.lyric_background_contrast_lc, 45.);
-        assert_eq!(settings.lyric_background_blur_percent, 10);
+        assert_eq!(settings.lyric_glow_percent, 65);
+        assert_eq!(settings.lyric_background_blur_percent, 15);
         assert_eq!(settings.audio_cache_limit_gb, DEFAULT_AUDIO_CACHE_LIMIT_GB);
         assert_eq!(settings.image_cache_capacity, 80);
         assert_eq!(
@@ -1008,10 +979,7 @@ mod tests {
             lyric_font_families: default_lyric_font_families(),
             lyric_font_scale: 1000,
             lyric_line_spacing: 0,
-            lyric_background_chroma: 0.5,
-            lyric_background_max_delta_e: 2.,
-            lyric_tint_percent: 150,
-            lyric_background_contrast_lc: 120.,
+            lyric_glow_percent: 150,
             lyric_background_blur_percent: 0,
             audio_cache_limit_gb: 0,
             image_cache_capacity: 0,
@@ -1038,13 +1006,7 @@ mod tests {
         assert_eq!(settings.last_nonzero_volume, 0.01);
         assert_eq!(settings.lyric_font_scale, MAX_LYRIC_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, MIN_SCALE_PERCENT);
-        assert_eq!(settings.lyric_background_chroma, 0.4);
-        assert_eq!(settings.lyric_background_max_delta_e, 1.);
-        assert_eq!(settings.lyric_tint_percent, 100);
-        assert_eq!(
-            settings.lyric_background_contrast_lc,
-            MAX_LYRIC_BACKGROUND_CONTRAST_LC
-        );
+        assert_eq!(settings.lyric_glow_percent, 100);
         assert_eq!(settings.lyric_background_blur_percent, 1);
         assert_eq!(settings.audio_cache_limit_gb, 1);
         assert_eq!(settings.image_cache_capacity, 1);
@@ -1104,17 +1066,11 @@ mod tests {
     #[test]
     fn test_legacy_background_settings() {
         let settings: AppSettings = serde_json::from_str(
-            r#"{"lyric_background_min_overlay_percent": 65, "lyric_background_contrast": 4.5, "lyric_line_spacing": 80}"#,
+            r#"{"lyric_tint_percent": 0, "lyric_background_contrast_lc": 60, "lyric_background_blur_percent": 12, "lyric_line_spacing": 80}"#,
         )
         .unwrap();
-        assert_eq!(
-            settings.lyric_background_chroma,
-            DEFAULT_LYRIC_BACKGROUND_CHROMA
-        );
-        assert_eq!(
-            settings.lyric_background_contrast_lc,
-            DEFAULT_LYRIC_BACKGROUND_CONTRAST
-        );
+        assert_eq!(settings.lyric_glow_percent, DEFAULT_LYRIC_GLOW_PERCENT);
+        assert_eq!(settings.lyric_background_blur_percent, 12);
         assert_eq!(settings.lyric_line_spacing, 80);
     }
 
@@ -1138,10 +1094,7 @@ mod tests {
             lyric_font_families: vec!["LXGW WenKai".to_owned(), "Noto Sans JP".to_owned()],
             lyric_font_scale: 150,
             lyric_line_spacing: 80,
-            lyric_background_chroma: 0.16,
-            lyric_background_max_delta_e: 0.2,
-            lyric_tint_percent: 65,
-            lyric_background_contrast_lc: 65.,
+            lyric_glow_percent: 50,
             lyric_background_blur_percent: 12,
             audio_cache_limit_gb: 24,
             image_cache_capacity: 72,
@@ -1212,19 +1165,7 @@ mod tests {
         assert_eq!(restored.lyric_font_families, expected.lyric_font_families);
         assert_eq!(restored.lyric_font_scale, expected.lyric_font_scale);
         assert_eq!(restored.lyric_line_spacing, expected.lyric_line_spacing);
-        assert_eq!(
-            restored.lyric_background_chroma,
-            expected.lyric_background_chroma
-        );
-        assert_eq!(
-            restored.lyric_background_max_delta_e,
-            expected.lyric_background_max_delta_e
-        );
-        assert_eq!(restored.lyric_tint_percent, expected.lyric_tint_percent);
-        assert_eq!(
-            restored.lyric_background_contrast_lc,
-            expected.lyric_background_contrast_lc
-        );
+        assert_eq!(restored.lyric_glow_percent, expected.lyric_glow_percent);
         assert_eq!(
             restored.lyric_background_blur_percent,
             expected.lyric_background_blur_percent

@@ -20,10 +20,10 @@ use crate::cache::audio_cache_limit_bytes;
 use crate::design::{self, ColorTheme};
 use crate::settings::{
     AppSettings, ColorThemeMode, FrameRate, HomeEntry, MAX_IMAGE_CACHE_CAPACITY,
-    MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_BACKGROUND_CONTRAST_LC, MAX_LYRIC_SCALE_PERCENT,
-    MAX_NAVIGATION_HISTORY_LIMIT, MIN_SCALE_PERCENT, ShortcutAction, Shortcuts, TrayIconStyle,
-    WindowDecoration, default_lyric_font_families, default_monospace_font_families,
-    default_ui_font_families, parse_font_families, parse_shortcut,
+    MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_SCALE_PERCENT, MAX_NAVIGATION_HISTORY_LIMIT,
+    MIN_SCALE_PERCENT, ShortcutAction, Shortcuts, TrayIconStyle, WindowDecoration,
+    default_lyric_font_families, default_monospace_font_families, default_ui_font_families,
+    parse_font_families, parse_shortcut,
 };
 
 struct SettingsInputs {
@@ -35,10 +35,7 @@ struct SettingsInputs {
     navigation_history_limit: Entity<InputState>,
     lyric_font_scale: Entity<InputState>,
     lyric_line_spacing: Entity<InputState>,
-    lyric_background_max_delta_e: Entity<InputState>,
-    lyric_background_chroma: Entity<InputState>,
-    lyric_tint: Entity<InputState>,
-    lyric_background_contrast_lc: Entity<InputState>,
+    lyric_glow: Entity<InputState>,
     lyric_background_blur: Entity<InputState>,
 }
 
@@ -103,31 +100,9 @@ impl SettingsInputs {
         };
         let lyric_font_scale_input = scale_input(settings.lyric_font_scale, window, cx);
         let lyric_line_spacing_input = scale_input(settings.lyric_line_spacing, window, cx);
-        let lyric_background_max_delta_e_input = cx.new(|cx| {
+        let lyric_glow_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .default_value(settings.lyric_background_max_delta_e.to_string())
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: Some(2),
-                })
-                .validate(|value, _| value.parse::<f32>().is_ok_and(f32::is_finite))
-                .min(0.)
-                .max(1.)
-        });
-        let lyric_background_chroma_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_background_chroma.to_string())
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: Some(2),
-                })
-                .validate(|value, _| value.parse::<f32>().is_ok_and(f32::is_finite))
-                .min(0.)
-                .max(0.4)
-        });
-        let lyric_tint_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_tint_percent.to_string())
+                .default_value(settings.lyric_glow_percent.to_string())
                 .mask_pattern(MaskPattern::Number {
                     separator: None,
                     fraction: None,
@@ -135,17 +110,6 @@ impl SettingsInputs {
                 .validate(|value, _| value.parse::<u32>().is_ok())
                 .min(0.)
                 .max(100.)
-        });
-        let lyric_background_contrast_lc_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_background_contrast_lc.to_string())
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: Some(1),
-                })
-                .validate(|value, _| value.parse::<f32>().is_ok_and(f32::is_finite))
-                .min(0.)
-                .max(f64::from(MAX_LYRIC_BACKGROUND_CONTRAST_LC))
         });
         let lyric_background_blur_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -167,10 +131,7 @@ impl SettingsInputs {
             navigation_history_limit: navigation_history_limit_input,
             lyric_font_scale: lyric_font_scale_input,
             lyric_line_spacing: lyric_line_spacing_input,
-            lyric_background_max_delta_e: lyric_background_max_delta_e_input,
-            lyric_background_chroma: lyric_background_chroma_input,
-            lyric_tint: lyric_tint_input,
-            lyric_background_contrast_lc: lyric_background_contrast_lc_input,
+            lyric_glow: lyric_glow_input,
             lyric_background_blur: lyric_background_blur_input,
         }
     }
@@ -218,10 +179,7 @@ pub(super) enum SettingsAction {
         spacing: u32,
     },
     LyricBackground {
-        max_delta_e: f32,
-        chroma: f32,
-        tint_percent: u32,
-        contrast: f32,
+        glow_percent: u32,
         blur_percent: u32,
     },
     Fonts {
@@ -336,10 +294,7 @@ impl SettingsPage {
             &self.settings_inputs.navigation_history_limit,
             &self.settings_inputs.lyric_font_scale,
             &self.settings_inputs.lyric_line_spacing,
-            &self.settings_inputs.lyric_background_max_delta_e,
-            &self.settings_inputs.lyric_background_chroma,
-            &self.settings_inputs.lyric_tint,
-            &self.settings_inputs.lyric_background_contrast_lc,
+            &self.settings_inputs.lyric_glow,
             &self.settings_inputs.lyric_background_blur,
         ] {
             input.update(cx, |input, cx| input.attach_window(window, cx));
@@ -377,26 +332,8 @@ impl SettingsPage {
                 Self::apply_scale_settings,
             ),
             (
-                &self.settings_inputs.lyric_background_max_delta_e,
-                0.01,
-                0.,
-                Self::apply_lyric_background_settings,
-            ),
-            (
-                &self.settings_inputs.lyric_background_chroma,
-                0.01,
-                0.,
-                Self::apply_lyric_background_settings,
-            ),
-            (
-                &self.settings_inputs.lyric_tint,
+                &self.settings_inputs.lyric_glow,
                 5.,
-                0.,
-                Self::apply_lyric_background_settings,
-            ),
-            (
-                &self.settings_inputs.lyric_background_contrast_lc,
-                1.,
                 0.,
                 Self::apply_lyric_background_settings,
             ),
@@ -586,44 +523,14 @@ impl SettingsPage {
 
     fn apply_lyric_background_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.preferences.read(cx).settings;
-        let max_delta_e = self
+        let glow_percent = self
             .settings_inputs
-            .lyric_background_max_delta_e
-            .read(cx)
-            .value()
-            .parse::<f32>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .unwrap_or(settings.lyric_background_max_delta_e)
-            .clamp(0., 1.);
-        let chroma = self
-            .settings_inputs
-            .lyric_background_chroma
-            .read(cx)
-            .value()
-            .parse::<f32>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .unwrap_or(settings.lyric_background_chroma)
-            .clamp(0., 0.4);
-        let tint_percent = self
-            .settings_inputs
-            .lyric_tint
+            .lyric_glow
             .read(cx)
             .value()
             .parse::<u32>()
-            .unwrap_or(settings.lyric_tint_percent)
+            .unwrap_or(settings.lyric_glow_percent)
             .min(100);
-        let contrast = self
-            .settings_inputs
-            .lyric_background_contrast_lc
-            .read(cx)
-            .value()
-            .parse::<f32>()
-            .ok()
-            .filter(|value| value.is_finite())
-            .unwrap_or(settings.lyric_background_contrast_lc)
-            .clamp(0., MAX_LYRIC_BACKGROUND_CONTRAST_LC);
         let blur_percent = self
             .settings_inputs
             .lyric_background_blur
@@ -633,19 +540,7 @@ impl SettingsPage {
             .unwrap_or(settings.lyric_background_blur_percent)
             .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
         for (input, value) in [
-            (
-                &self.settings_inputs.lyric_background_max_delta_e,
-                max_delta_e.to_string(),
-            ),
-            (
-                &self.settings_inputs.lyric_background_chroma,
-                chroma.to_string(),
-            ),
-            (&self.settings_inputs.lyric_tint, tint_percent.to_string()),
-            (
-                &self.settings_inputs.lyric_background_contrast_lc,
-                contrast.to_string(),
-            ),
+            (&self.settings_inputs.lyric_glow, glow_percent.to_string()),
             (
                 &self.settings_inputs.lyric_background_blur,
                 blur_percent.to_string(),
@@ -654,10 +549,7 @@ impl SettingsPage {
             input.update(cx, |input, cx| input.set_value(value, window, cx));
         }
         cx.emit(SettingsAction::LyricBackground {
-            max_delta_e,
-            chroma,
-            tint_percent,
-            contrast,
+            glow_percent,
             blur_percent,
         });
     }
@@ -1263,46 +1155,22 @@ impl Render for SettingsPage {
                                         .pt_4()
                                         .border_t_1()
                                         .border_color(theme.border)
-                                        .child(setting_heading("歌词配色", "让歌词和背景呼应当前封面，同时保留主题风格；以下选项按流程执行"))
+                                        .child(setting_heading("封面氛围", "将封面色彩融入整个歌词页的主题背景，从左到右逐渐变淡"))
                                         .child(
                                             setting_group()
                                                 .child(number_setting(
+                                                    "封面氛围强度",
+                                                    "调整封面色彩的浓淡，设为 0% 时仅显示主题底色",
+                                                    &self.settings_inputs.lyric_glow,
+                                                    "%",
+                                                    false,
+                                                    true,
+                                                ))
+                                                .child(number_setting(
                                                     "背景模糊程度",
-                                                    "高斯模糊半径占歌词背景边长的比例，数值越大背景细节越少",
+                                                    "模糊半径占封面边长的比例，数值越大背景越柔和",
                                                     &self.settings_inputs.lyric_background_blur,
                                                     "%",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "背景彩度上限",
-                                                    "歌词背景的整体彩度，数值越小背景颜色越淡；设为 0 时只保留明暗",
-                                                    &self.settings_inputs.lyric_background_chroma,
-                                                    "",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "背景色差上限",
-                                                    "歌词背景与主题背景色的色差上限，数值越小背景越贴近主题",
-                                                    &self.settings_inputs.lyric_background_max_delta_e,
-                                                    "ΔE",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "歌词染色强度",
-                                                    "歌词背景对歌词文字的染色强度，数值越大文字越接近背景色调；设为 0% 时保留原始主题字色",
-                                                    &self.settings_inputs.lyric_tint,
-                                                    "%",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "文字对比度下限",
-                                                    "歌词文字和歌词背景的对比度下限，对比度不足会自动压暗或提亮背景；设为 0 时不调整",
-                                                    &self.settings_inputs.lyric_background_contrast_lc,
-                                                    "Lc",
                                                     false,
                                                     true,
                                                 )),
@@ -1469,26 +1337,17 @@ impl LyruneView {
                 self.set_scale_settings(*lyric, *spacing, cx)
             }
             SettingsAction::LyricBackground {
-                max_delta_e,
-                chroma,
-                tint_percent,
-                contrast,
+                glow_percent,
                 blur_percent,
             } => {
                 let settings = &self.preferences.read(cx).settings;
-                if settings.lyric_background_max_delta_e == *max_delta_e
-                    && settings.lyric_background_chroma == *chroma
-                    && settings.lyric_tint_percent == *tint_percent
-                    && settings.lyric_background_contrast_lc == *contrast
+                if settings.lyric_glow_percent == *glow_percent
                     && settings.lyric_background_blur_percent == *blur_percent
                 {
                     return;
                 }
                 self.preferences.update(cx, |preferences, cx| {
-                    preferences.settings.lyric_background_max_delta_e = *max_delta_e;
-                    preferences.settings.lyric_background_chroma = *chroma;
-                    preferences.settings.lyric_tint_percent = *tint_percent;
-                    preferences.settings.lyric_background_contrast_lc = *contrast;
+                    preferences.settings.lyric_glow_percent = *glow_percent;
                     preferences.settings.lyric_background_blur_percent = *blur_percent;
                     cx.notify();
                 });
@@ -2081,43 +1940,19 @@ mod tests {
         let _subscription = cx.update(|_, cx| {
             cx.subscribe(&page, move |_, event: &SettingsAction, _| {
                 if let SettingsAction::LyricBackground {
-                    max_delta_e,
-                    chroma,
-                    tint_percent,
-                    contrast,
+                    glow_percent,
                     blur_percent,
                 } = event
                 {
-                    received.borrow_mut().push((
-                        *blur_percent,
-                        *max_delta_e,
-                        *chroma,
-                        *tint_percent,
-                        *contrast,
-                    ));
+                    received.borrow_mut().push((*blur_percent, *glow_percent));
                 }
             })
         });
         let inputs = page.read_with(cx, |page, _| {
             let inputs = &page.settings_inputs;
             [
-                (
-                    inputs.lyric_background_blur.clone(),
-                    (11, 0.25, 0.12, 50, 45.),
-                ),
-                (
-                    inputs.lyric_background_chroma.clone(),
-                    (11, 0.25, 0.13, 50, 45.),
-                ),
-                (
-                    inputs.lyric_background_max_delta_e.clone(),
-                    (11, 0.26, 0.13, 50, 45.),
-                ),
-                (inputs.lyric_tint.clone(), (11, 0.26, 0.13, 55, 45.)),
-                (
-                    inputs.lyric_background_contrast_lc.clone(),
-                    (11, 0.26, 0.13, 55, 46.),
-                ),
+                (inputs.lyric_glow.clone(), (15, 70)),
+                (inputs.lyric_background_blur.clone(), (16, 70)),
             ]
         });
         let mut previous_y = None;
@@ -2145,25 +1980,25 @@ mod tests {
         cx.simulate_input("3");
         assert!(actions.borrow().is_empty());
         cx.simulate_keystrokes("enter");
-        assert_eq!(actions.borrow().last(), Some(&(3, 0.26, 0.13, 55, 46.)));
+        assert_eq!(actions.borrow().last(), Some(&(3, 70)));
         cx.simulate_keystrokes("ctrl-a");
         cx.simulate_input("6");
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        let chroma = page.read_with(cx, |page, cx| {
+        let glow = page.read_with(cx, |page, cx| {
             assert_eq!(
                 page.settings_inputs.lyric_background_blur.read(cx).value(),
                 "6"
             );
-            page.settings_inputs.lyric_background_chroma.clone()
+            page.settings_inputs.lyric_glow.clone()
         });
-        cx.update(|window, cx| chroma.update(cx, |input, cx| input.focus(window, cx)));
+        cx.update(|window, cx| glow.update(cx, |input, cx| input.focus(window, cx)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.run_until_parked();
-        assert_eq!(actions.borrow().last(), Some(&(6, 0.26, 0.13, 55, 46.)));
+        assert_eq!(actions.borrow().last(), Some(&(6, 70)));
         cx.simulate_keystrokes("ctrl-a");
         cx.simulate_input("0");
         cx.simulate_keystrokes("enter");
-        assert_eq!(actions.borrow().last(), Some(&(6, 0.26, 0., 55, 46.)));
+        assert_eq!(actions.borrow().last(), Some(&(6, 0)));
     }
 
     #[gpui::test]

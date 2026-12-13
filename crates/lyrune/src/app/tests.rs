@@ -19,8 +19,8 @@ use super::home::HomePageState;
 use super::lyrics::parse_lyrics;
 use super::lyrics_loading::LyricsCache;
 use super::lyrics_view::{
-    adjacent_lyric_timing, combined_lyric_frame_interval, lyric_edge_opacity,
-    lyric_horizontal_scroll_offset,
+    adjacent_lyric_timing, combined_lyric_frame_interval, lyric_horizontal_scroll_offset,
+    lyric_visibility_opacity,
 };
 use super::navigation::NavigationHistory;
 use super::navigation::{
@@ -767,11 +767,12 @@ fn horizontal_lyric_scroll_starts_at_the_anchor_and_stops_at_the_end() {
 }
 
 #[test]
-fn lyric_rows_fade_before_reaching_the_viewport_edge() {
-    assert_eq!(lyric_edge_opacity(px(100.), px(204.), px(0.), px(400.)), 1.);
-    assert!((lyric_edge_opacity(px(272.), px(376.), px(0.), px(400.)) - 0.5).abs() < 1e-6);
-    assert_eq!(lyric_edge_opacity(px(296.), px(400.), px(0.), px(400.)), 0.);
-    assert_eq!(lyric_edge_opacity(px(-10.), px(94.), px(0.), px(400.)), 0.);
+fn lyric_row_fades_with_visible_height() {
+    assert_eq!(lyric_visibility_opacity(0.1), 0.);
+    assert_eq!(lyric_visibility_opacity(0.2), 0.);
+    assert!((lyric_visibility_opacity(0.3) - 0.5).abs() < 1e-6);
+    assert_eq!(lyric_visibility_opacity(0.4), 1.);
+    assert_eq!(lyric_visibility_opacity(1.), 1.);
 }
 
 #[test]

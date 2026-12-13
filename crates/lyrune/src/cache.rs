@@ -27,7 +27,6 @@ use stream_download::storage::StorageProvider;
 use stream_download::{Settings, StreamDownload};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
-use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
 use xxhash_rust::xxh3::xxh3_128;
 
@@ -571,7 +570,6 @@ impl AudioCache {
                 active_url,
                 paths,
                 key.clone(),
-                existing_length,
                 metadata,
                 track.duration_seconds,
                 quality,
@@ -789,7 +787,6 @@ impl AudioCache {
                 active_url,
                 paths,
                 key.clone(),
-                existing_length,
                 metadata,
                 track.duration_seconds,
                 quality,
@@ -818,27 +815,37 @@ impl AudioCache {
         active_url: usize,
         paths: CachePaths,
         key: String,
-        existing_length: u64,
         metadata: CacheMetadata,
         track_duration: u64,
         quality: Quality,
         guard: OwnedMutexGuard<()>,
     ) -> Result<(StreamingSource, CancellationToken)> {
         write_metadata(&paths.metadata, &metadata).await?;
-        let local_stream: ByteStream = if resume_from > 0 {
-            let local = tokio::fs::File::open(&paths.media)
-                .await
-                .context("无法读取部分歌曲缓存")?;
-            Box::new(ReaderStream::new(local.take(resume_from)))
-        } else {
-            Box::new(futures_util::stream::empty())
-        };
-        let network_stream = response
+        let content_length = metadata.content_length;
+        let prefetch = prefetch_bytes(content_length, track_duration, quality);
+        let mut settings = Settings::default()
+            .prefetch_bytes(prefetch)
+            .retry_timeout(Duration::from_secs(5));
+        let network = response
             .bytes_stream()
             .map(|chunk| chunk.map_err(|error| io::Error::other(error.to_string())));
-        let stream: ByteStream = Box::new(local_stream.chain(network_stream));
-        self.begin_cache_write(&key, existing_length).await;
-        let content_length = metadata.content_length;
+        let mut prefix_ready = None;
+        let stream: ByteStream = if resume_from > 0 && resume_from >= prefetch {
+            // stream-download 以首次预取后的写游标登记 0..position。先用空块登记已有前缀，
+            // 再交给解码器，避免首次读取等待尚未到达的网络数据。
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            prefix_ready = Some(receiver);
+            let mut sender = Some(sender);
+            settings = settings.on_progress(move |_, _, _| {
+                if let Some(sender) = sender.take() {
+                    let _ = sender.send(());
+                }
+            });
+            Box::new(futures_util::stream::iter([Ok(Bytes::new())]).chain(network))
+        } else {
+            Box::new(network)
+        };
+        self.begin_cache_write(&key, resume_from).await;
         let source = ResumeSource {
             stream,
             client: self.client.clone(),
@@ -854,13 +861,11 @@ impl AudioCache {
             cache_key: key.clone(),
             _guard: guard,
         };
-        let settings = Settings::default()
-            .prefetch_bytes(prefetch_bytes(content_length, track_duration, quality))
-            .retry_timeout(Duration::from_secs(5));
         let download = match StreamDownload::from_stream(
             source,
             CacheStorageProvider {
                 path: paths.media.clone(),
+                resume_from,
             },
             settings,
         )
@@ -873,6 +878,9 @@ impl AudioCache {
                 return Err(anyhow!("{error}"));
             }
         };
+        if let Some(ready) = prefix_ready {
+            ready.await.context("无法登记音频缓存前缀")?;
+        }
         let cancellation = download.cancellation_token();
         Ok((download, cancellation))
     }
@@ -1429,6 +1437,7 @@ fn system_time_secs(time: SystemTime) -> Option<u64> {
 #[derive(Clone, Debug)]
 pub(crate) struct CacheStorageProvider {
     path: PathBuf,
+    resume_from: u64,
 }
 
 impl StorageProvider for CacheStorageProvider {
@@ -1440,12 +1449,14 @@ impl StorageProvider for CacheStorageProvider {
         _content_length: Option<u64>,
     ) -> io::Result<(Self::Reader, Self::Writer)> {
         let mut writer = OpenOptions::new()
-            .create(true)
+            .create(self.resume_from == 0)
             .truncate(false)
             .read(true)
             .write(true)
             .open(&self.path)?;
-        writer.seek(SeekFrom::Start(0))?;
+        if writer.seek(SeekFrom::End(0))? != self.resume_from {
+            return Err(io::Error::other("歌曲缓存长度与续传位置不一致"));
+        }
         let reader = OpenOptions::new().read(true).open(&self.path)?;
         Ok((reader, writer))
     }
@@ -1866,7 +1877,9 @@ mod tests {
             .await
             .expect("bind test HTTP server");
         let address = listener.local_addr().expect("test server address");
+        let prefix_read = Arc::new(tokio::sync::Notify::new());
         let server = {
+            let prefix_read = prefix_read.clone();
             let payload = payload.clone();
             let requested_ranges = requested_ranges.clone();
             let head_requests = head_requests.clone();
@@ -1874,6 +1887,7 @@ mod tests {
                 while let Ok((socket, _)) = listener.accept().await {
                     let payload = payload.clone();
                     let requested_ranges = requested_ranges.clone();
+                    let prefix_read = prefix_read.clone();
                     let first_full_request = first_full_request.clone();
                     let head_requests = head_requests.clone();
                     tokio::spawn(async move {
@@ -1883,6 +1897,7 @@ mod tests {
                             requested_ranges,
                             first_full_request,
                             head_requests,
+                            Some(prefix_read),
                         )
                         .await;
                     });
@@ -1918,13 +1933,21 @@ mod tests {
             .prepare(&url, &track, Quality::High)
             .await
             .expect("prepare resumed stream");
-        let resumed = tokio::task::spawn_blocking(move || {
-            let mut source = second.source;
-            let mut bytes = Vec::new();
-            source.read_to_end(&mut bytes).expect("read resumed stream");
-            bytes
-        })
+        let resumed = tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || {
+                let mut source = second.source;
+                let mut bytes = vec![0; partial_length as usize];
+                source
+                    .read_exact(&mut bytes)
+                    .expect("read prefix before response body");
+                prefix_read.notify_one();
+                source.read_to_end(&mut bytes).expect("read resumed stream");
+                bytes
+            }),
+        )
         .await
+        .expect("resume blocked on response body")
         .expect("resumed reader task");
 
         assert_eq!(resumed, payload.as_ref().as_slice());
@@ -2021,6 +2044,7 @@ mod tests {
                             backup_ranges,
                             Arc::new(AtomicBool::new(false)),
                             Arc::new(AtomicUsize::new(0)),
+                            None,
                         )
                         .await;
                     });
@@ -2092,6 +2116,7 @@ mod tests {
                             requested_ranges,
                             first_full_request,
                             head_requests,
+                            None,
                         )
                         .await;
                     });
@@ -2151,6 +2176,7 @@ mod tests {
         requested_ranges: Arc<Mutex<Vec<u64>>>,
         first_full_request: Arc<AtomicBool>,
         head_requests: Arc<AtomicUsize>,
+        prefix_read: Option<Arc<tokio::sync::Notify>>,
     ) {
         let mut request = Vec::new();
         let mut buffer = [0_u8; 4096];
@@ -2228,6 +2254,11 @@ mod tests {
             tokio::time::sleep(Duration::from_secs(2)).await;
             let _ = socket.write_all(&payload[initial..]).await;
         } else {
+            if let Some(prefix_read) = prefix_read
+                && start > 0
+            {
+                prefix_read.notified().await;
+            }
             let _ = socket.write_all(&payload[start..=end]).await;
         }
     }

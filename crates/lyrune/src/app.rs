@@ -760,7 +760,7 @@ impl LyruneView {
             let lyrics_waiting = show_lyrics
                 && track.as_ref().is_some_and(|track| {
                     let lyrics = self.lyrics.read(cx);
-                    lyrics.loading.contains(&track.mid) && !lyrics.adopted.contains_key(&track.mid)
+                    lyrics.loading.contains(&track.mid) && !lyrics.adopted.contains(&track.mid)
                 });
             let like_waiting = track.as_ref().is_some_and(|track| {
                 let browser = self.browser.read(cx);
@@ -806,11 +806,11 @@ impl LyruneView {
     ) {
         let track = self.displayed_track.as_deref();
         let mid = track.map(|track| track.mid.clone()).unwrap_or_default();
-        let content = if let Some(lyrics) = self.lyrics.read(cx).adopted.get(&mid) {
+        let content = if let Some(lyrics) = self.lyrics.read(cx).adopted.peek(&mid) {
             LyricsContent::Ready(lyrics.parsed.clone())
         } else if self.lyrics.read(cx).loading.contains(&mid) {
             LyricsContent::Loading
-        } else if let Some(error) = self.lyrics.read(cx).errors.get(&mid) {
+        } else if let Some(error) = self.lyrics.read(cx).errors.peek(&mid) {
             LyricsContent::Error(error.clone())
         } else {
             LyricsContent::Unloaded

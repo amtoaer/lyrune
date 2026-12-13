@@ -468,8 +468,13 @@ impl AudioCache {
         track: &Track,
         quality: Quality,
     ) -> Result<PreparedStream> {
-        self.prepare_with_fallbacks(vec![url.to_owned()], track, quality)
-            .await
+        self.prepare_with_fallbacks(
+            vec![url.to_owned()],
+            track,
+            quality,
+            &CancellationToken::new(),
+        )
+        .await
     }
 
     pub async fn prepare_encrypted(
@@ -478,6 +483,7 @@ impl AudioCache {
         ekey: &str,
         track: &Track,
         quality: Quality,
+        cancel: &CancellationToken,
     ) -> Result<PreparedStream> {
         let source_variant = urls
             .iter()
@@ -488,13 +494,16 @@ impl AudioCache {
             .find(|url| !url.trim().is_empty())
             .map_or(EncryptedFormat::Flac, |url| EncryptedFormat::from_url(url));
         match self
-            .prepare_encrypted_once(urls.clone(), ekey, track, quality, format)
+            .prepare_encrypted_once(urls.clone(), ekey, track, quality, format, cancel)
             .await
         {
-            Err(error) if error.downcast_ref::<EncryptedCacheMismatch>().is_some() => {
+            Err(error)
+                if !cancel.is_cancelled()
+                    && error.downcast_ref::<EncryptedCacheMismatch>().is_some() =>
+            {
                 self.invalidate_encrypted_cache(track, quality, &source_variant)
                     .await?;
-                self.prepare_encrypted_once(urls, ekey, track, quality, format)
+                self.prepare_encrypted_once(urls, ekey, track, quality, format, cancel)
                     .await
             }
             result => result,
@@ -508,6 +517,7 @@ impl AudioCache {
         track: &Track,
         quality: Quality,
         format: EncryptedFormat,
+        cancel: &CancellationToken,
     ) -> Result<PreparedStream> {
         let urls = unique_urls(urls);
         let first_url = urls.first().context("歌曲没有可用的加密 CDN 下载地址")?;
@@ -517,9 +527,14 @@ impl AudioCache {
             .context("无法创建音频缓存目录")?;
         let identity = CacheIdentity::encrypted(track, quality, &source_variant);
         let key = identity.key();
-        let guard = self.key_lock(&key).lock_owned().await;
+        let guard = cancel
+            .run_until_cancelled(self.key_lock(&key).lock_owned())
+            .await
+            .context("音源准备已取消")?;
         let paths = CachePaths::new(self.root.as_ref(), &key);
-        let probe = self.probe_cache(&paths, &identity, first_url).await?;
+        let probe = self
+            .probe_cache(&paths, &identity, first_url, cancel)
+            .await?;
         let existing_length = probe.existing_length;
         if probe.complete() {
             let path = paths.media;
@@ -550,7 +565,7 @@ impl AudioCache {
             .as_ref()
             .and_then(CacheMetadata::if_range_validator);
         let (response, resume_from, active_url) = self
-            .open_stream_response(&urls, &paths.media, existing_length, validator)
+            .open_stream_response(&urls, &paths.media, existing_length, validator, cancel)
             .await
             .context("打开 QQ 音乐加密流失败")?;
         let metadata = self
@@ -578,11 +593,14 @@ impl AudioCache {
             .await
             .context("无法初始化 QQ 音乐加密流")?;
         let cipher = QmcCipher::from_ekey(ekey).map_err(|_| anyhow!("QQ 音乐 ekey 无效"))?;
-        let download = tokio::task::spawn_blocking(move || {
+        let validation = tokio::task::spawn_blocking(move || {
             validate_decrypted_source(DecryptReader::new(download, cipher, content_length), format)
-        })
-        .await
-        .context("QQ 音乐加密流解密探测任务异常退出")??;
+        });
+        let Some(result) = cancel.run_until_cancelled(validation).await else {
+            cancellation.cancel();
+            bail!("音源准备已取消");
+        };
+        let download = result.context("QQ 音乐加密流解密探测任务异常退出")??;
         Ok(PreparedStream {
             source: CachedAudioSource::EncryptedStreaming {
                 source: download,
@@ -614,6 +632,7 @@ impl AudioCache {
         paths: &CachePaths,
         identity: &CacheIdentity,
         url: &str,
+        cancel: &CancellationToken,
     ) -> Result<CacheProbe> {
         let (metadata, length) =
             tokio::join!(read_metadata(&paths.metadata), file_length(&paths.media));
@@ -640,7 +659,11 @@ impl AudioCache {
             });
         }
 
-        let remote = self.inspect_remote(url).await.ok();
+        let remote = cancel
+            .run_until_cancelled(self.inspect_remote(url))
+            .await
+            .context("音源准备已取消")?
+            .ok();
         let expected_length = remote
             .as_ref()
             .and_then(|r| r.content_length)
@@ -658,9 +681,10 @@ impl AudioCache {
         });
         if identity.encoding == "plain"
             && !verified
-            && let Ok(matches) = self
-                .prefix_matches(url, &paths.media, existing_length)
+            && let Ok(matches) = cancel
+                .run_until_cancelled(self.prefix_matches(url, &paths.media, existing_length))
                 .await
+                .context("音源准备已取消")?
         {
             if !matches {
                 reset_media(&paths.media).await?;
@@ -730,6 +754,7 @@ impl AudioCache {
         urls: Vec<String>,
         track: &Track,
         quality: Quality,
+        cancel: &CancellationToken,
     ) -> Result<PreparedStream> {
         let urls = unique_urls(urls);
         let primary_url = urls.first().context("歌曲没有可用的 CDN 下载地址")?;
@@ -739,11 +764,15 @@ impl AudioCache {
 
         let identity = CacheIdentity::new(track, quality);
         let key = identity.key();
-        let lock = self.key_lock(&key);
-        let guard = lock.lock_owned().await;
+        let guard = cancel
+            .run_until_cancelled(self.key_lock(&key).lock_owned())
+            .await
+            .context("音源准备已取消")?;
         let paths = CachePaths::new(self.root.as_ref(), &key);
 
-        let probe = self.probe_cache(&paths, &identity, primary_url).await?;
+        let probe = self
+            .probe_cache(&paths, &identity, primary_url, cancel)
+            .await?;
         let existing_length = probe.existing_length;
         if probe.complete() {
             let path = paths.media;
@@ -770,7 +799,7 @@ impl AudioCache {
             .as_ref()
             .and_then(CacheMetadata::if_range_validator);
         let (response, resume_from, active_url) = self
-            .open_stream_response(&urls, &paths.media, existing_length, validator)
+            .open_stream_response(&urls, &paths.media, existing_length, validator, cancel)
             .await?;
         let metadata = self
             .stream_metadata(identity, probe, &response, resume_from, &urls[active_url])
@@ -970,14 +999,25 @@ impl AudioCache {
         path: &Path,
         existing_length: u64,
         validator: Option<&str>,
+        cancel: &CancellationToken,
     ) -> Result<(Response, u64, usize)> {
         let mut last_error = None;
         for (index, url) in urls.iter().enumerate() {
-            match self
-                .open_stream_response_from(url, path, existing_length, validator)
+            match cancel
+                .run_until_cancelled(self.open_stream_response_from(
+                    url,
+                    existing_length,
+                    validator,
+                ))
                 .await
+                .context("音源准备已取消")?
             {
-                Ok((response, resume_from)) => return Ok((response, resume_from, index)),
+                Ok((response, resume_from)) => {
+                    if existing_length > 0 && resume_from == 0 {
+                        reset_media(path).await?;
+                    }
+                    return Ok((response, resume_from, index));
+                }
                 Err(error) => last_error = Some(error),
             }
         }
@@ -987,7 +1027,6 @@ impl AudioCache {
     async fn open_stream_response_from(
         &self,
         url: &str,
-        path: &Path,
         existing_length: u64,
         validator: Option<&str>,
     ) -> Result<(Response, u64)> {
@@ -1023,9 +1062,6 @@ impl AudioCache {
             response
                 .error_for_status_ref()
                 .context("歌曲下载地址拒绝了请求")?;
-            if existing_length > 0 {
-                reset_media(path).await?;
-            }
             return Ok((response, 0));
         }
 
@@ -1043,7 +1079,6 @@ impl AudioCache {
         .context("重新请求完整歌曲流失败")?
         .error_for_status()
         .context("歌曲下载地址拒绝了完整请求")?;
-        reset_media(path).await?;
         Ok((response, 0))
     }
 }
@@ -1655,6 +1690,7 @@ mod tests {
     use lyrune_api::{Quality, Track};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::{TcpListener, TcpStream};
+    use tokio_util::sync::CancellationToken;
 
     use super::{
         AudioCache, CACHE_INDEX_FILE, CACHE_INDEX_SCHEMA_VERSION, CacheIdentity, CacheIndex,
@@ -2063,6 +2099,7 @@ mod tests {
                 ],
                 &track,
                 Quality::High,
+                &CancellationToken::new(),
             )
             .await
             .expect("prepare stream from primary CDN");
@@ -2083,6 +2120,30 @@ mod tests {
         primary_server.abort();
         backup_server.abort();
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn test_cancel_stream_preparation() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/audio", listener.local_addr().unwrap());
+        let root = test_cache_dir();
+        let cache = AudioCache::with_root(root.clone()).unwrap();
+        let track = track("song", "media", "Cancelled");
+        let cancel = CancellationToken::new();
+        let request = cache.prepare_with_fallbacks(vec![url], &track, Quality::High, &cancel);
+        tokio::pin!(request);
+        let _socket = tokio::select! {
+            result = &mut request => panic!("unexpected response: {:?}", result.err()),
+            result = listener.accept() => result.unwrap(),
+        };
+        cancel.cancel();
+        let result = tokio::time::timeout(Duration::from_secs(1), request)
+            .await
+            .unwrap();
+        assert!(result.is_err());
+        let key = CacheIdentity::new(&track, Quality::High).key();
+        assert!(cache.key_lock(&key).try_lock_owned().is_ok());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2129,7 +2190,7 @@ mod tests {
         let track = track("seek-song", "seek-media", "Seek test");
         let url = format!("http://{address}/audio");
         let prepared = cache
-            .prepare_with_fallbacks(vec![url], &track, Quality::High)
+            .prepare_with_fallbacks(vec![url], &track, Quality::High, &CancellationToken::new())
             .await
             .expect("prepare seekable stream");
         let seek_start = 1600 * 1024_u64;

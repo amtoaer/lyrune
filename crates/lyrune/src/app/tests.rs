@@ -692,7 +692,10 @@ fn playback_load_preserves_intent_until_cleared() {
         load.autoplay = autoplay;
 
         // 同一首歌在加载中切换音质，索引未变也必须拒绝旧结果。
+        let old_request = load.cancel.clone();
         let replacement = load.invalidate();
+        assert!(old_request.is_cancelled());
+        assert!(!load.cancel.is_cancelled());
         assert!(!load.is_current(original));
         assert!(load.is_current(replacement));
         assert_eq!(load.track, Some(2));

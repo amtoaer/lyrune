@@ -8,6 +8,7 @@ use gpui::{Context, Entity, EventEmitter};
 use lyrune_api::{CredentialSession, PlaybackOption, PlaylistPage, ProtocolClient, Quality, Track};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::cache::{AudioCache, PreparedStream};
 use crate::player::{AudioPlayer, PreparedPlayback};
@@ -348,6 +349,7 @@ impl PlaybackState {
 #[derive(Default)]
 pub(super) struct PlaybackLoad {
     generation: u64,
+    pub(super) cancel: CancellationToken,
     presentation: Option<(Instant, oneshot::Sender<()>)>,
     // 属于播放队列，不是当前页面表格中的行号。
     pub(super) track: Option<usize>,
@@ -356,9 +358,9 @@ pub(super) struct PlaybackLoad {
 }
 
 impl PlaybackLoad {
-    // 只使旧结果失效，不取消任务或清除加载标记。
     // 停止和退出需要先失效，再停止设备，最后清除加载标记。
     pub(super) fn invalidate(&mut self) -> u64 {
+        std::mem::take(&mut self.cancel).cancel();
         self.presentation = None;
         self.generation = self.generation.wrapping_add(1);
         self.generation
@@ -406,16 +408,17 @@ async fn prepare_playback_option(
     audio_cache: &AudioCache,
     option: &PlaybackOption,
     track: &Track,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<PreparedStream> {
     let urls = option.urls().map(str::to_owned).collect::<Vec<_>>();
     if option.encrypted {
         let ekey = option.ekey.as_deref().context("QQ 音乐加密音源缺少 ekey")?;
         audio_cache
-            .prepare_encrypted(urls, ekey, track, option.quality)
+            .prepare_encrypted(urls, ekey, track, option.quality, cancel)
             .await
     } else {
         audio_cache
-            .prepare_with_fallbacks(urls, track, option.quality)
+            .prepare_with_fallbacks(urls, track, option.quality, cancel)
             .await
     }
 }
@@ -427,6 +430,7 @@ enum PlaybackLoadEvent {
 }
 
 // 只准备音源，不读取或修改界面状态；返回后仍由 GPUI 接收端检查播放版本。
+#[allow(clippy::too_many_arguments)]
 async fn prepare_playback_stream(
     audio_cache: &AudioCache,
     client: &ProtocolClient,
@@ -435,6 +439,7 @@ async fn prepare_playback_stream(
     desired_quality: Quality,
     reused_options: Option<Vec<PlaybackOption>>,
     sender: &mpsc::Sender<PlaybackLoadEvent>,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<(PreparedStream, PlaybackLocation, Vec<Quality>)> {
     // 旧地址可能已过期；复用失败后重新解析音源，再尝试当前可用的音质。
     let reused_stream = if let Some(options) = reused_options
@@ -442,7 +447,7 @@ async fn prepare_playback_stream(
             .iter()
             .find(|option| option.quality == desired_quality)
     {
-        prepare_playback_option(audio_cache, option, track)
+        prepare_playback_option(audio_cache, option, track, cancel)
             .await
             .ok()
             .map(|stream| {
@@ -459,8 +464,11 @@ async fn prepare_playback_stream(
     let (quality, stream, available_qualities, options) = match reused_stream {
         Some(reused) => reused,
         None => {
+            anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let _ = sender.send(PlaybackLoadEvent::ResolvingOptions).await;
+            // 音源解析可能同时刷新账号凭据；让该请求完成，但不再为失效的播放启动下载。
             let options = client.playback_options(credential, track).await?;
+            anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let mut available_qualities = options
                 .iter()
                 .map(|option| option.quality)
@@ -472,10 +480,12 @@ async fn prepare_playback_stream(
             let mut prepared = None;
             let mut last_error = None;
             for quality in candidates {
+                anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
                 let Some(option) = options.iter().find(|option| option.quality == quality) else {
                     continue;
                 };
-                let stream_result = prepare_playback_option(audio_cache, option, track).await;
+                let stream_result =
+                    prepare_playback_option(audio_cache, option, track, cancel).await;
                 match stream_result {
                     Ok(stream) => {
                         prepared = Some((quality, stream));
@@ -613,8 +623,7 @@ impl Playback {
 
         let track_title = track.title.clone();
         let (sender, mut receiver) = mpsc::channel(1);
-        // 丢弃 Tokio JoinHandle 会让任务继续运行。即使界面已离开，缓存准备仍可完成；
-        // 通道关闭只表示结果无人接收，不能因此改变已启动任务的执行路径。
+        let cancel = self.state.load.cancel.clone();
         drop(RUNTIME.spawn(async move {
             let result = async {
                 let (stream, location, available_qualities) = prepare_playback_stream(
@@ -625,16 +634,26 @@ impl Playback {
                     desired_quality,
                     reused_options,
                     &sender,
+                    &cancel,
                 )
                 .await?;
-                let playback =
-                    tokio::task::spawn_blocking(move || PreparedPlayback::new(stream, resume_at))
-                        .await
-                        .context("音频解码准备任务异常退出")??;
+                anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
+                let download = stream.cancellation.clone();
+                let decoder =
+                    tokio::task::spawn_blocking(move || PreparedPlayback::new(stream, resume_at));
+                let Some(result) = cancel.run_until_cancelled(decoder).await else {
+                    if let Some(download) = download {
+                        download.cancel();
+                    }
+                    anyhow::bail!("音源准备已取消");
+                };
+                let playback = result.context("音频解码准备任务异常退出")??;
                 Ok::<_, anyhow::Error>((playback, location, available_qualities))
             }
             .await;
-            let _ = sender.send(PlaybackLoadEvent::Finished(result)).await;
+            if !cancel.is_cancelled() {
+                let _ = sender.send(PlaybackLoadEvent::Finished(result)).await;
+            }
         }));
 
         cx.spawn(async move |this, cx| {

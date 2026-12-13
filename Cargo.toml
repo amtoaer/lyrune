@@ -11,7 +11,6 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1.0"
-apcach-rs = "0.1.0"
 arc-swap = "1.9"
 async-tungstenite = { version = "0.35", default-features = false, features = [
     "tokio-runtime",
@@ -85,11 +84,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 zbus_systemd = { version = "0.26200.0", default-features = false, features = ["login1", "zbus-async-tokio"] }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
-gpui_platform = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
-gpui_platform_apple = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
-gpui-macros = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
-gpui_sum_tree = { git = "https://github.com/amtoaer/gpui", rev = "ff7e210e54b10cccea6a05851ca37dce66b57a1f" }
+gpui = { git = "https://github.com/amtoaer/gpui", rev = "4b41fe940c106743ab941e93ace661fd1600a4ab" }
+gpui_platform = { git = "https://github.com/amtoaer/gpui", rev = "4b41fe940c106743ab941e93ace661fd1600a4ab" }
+gpui_platform_apple = { git = "https://github.com/amtoaer/gpui", rev = "4b41fe940c106743ab941e93ace661fd1600a4ab" }
+gpui-macros = { git = "https://github.com/amtoaer/gpui", rev = "4b41fe940c106743ab941e93ace661fd1600a4ab" }
+gpui_sum_tree = { git = "https://github.com/amtoaer/gpui", rev = "4b41fe940c106743ab941e93ace661fd1600a4ab" }
 gpui-base = { git = "https://github.com/amtoaer/gpui-kit", rev = "a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad" }
 gpui-component = { git = "https://github.com/amtoaer/gpui-kit", rev = "a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad" }
 gpui-kit-assets = { git = "https://github.com/amtoaer/gpui-kit", rev = "a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad" }

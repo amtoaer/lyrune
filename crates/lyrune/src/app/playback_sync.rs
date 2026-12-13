@@ -1,9 +1,7 @@
 //! 播放状态与持久化、MPRIS 和休眠抑制的同步。
 //! 后台 tick 属于应用；窗口关闭后仍处理曲终续播和进度保存。
 
-use std::time::Duration;
-#[cfg(target_os = "linux")]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::{
     future::{Either, select},
@@ -268,10 +266,24 @@ impl Playback {
             self.state.started = false;
             self.play_next(true, cx);
         }
-        if self.state.current_track.is_some()
-            && self.state.last_persisted_at.elapsed() >= PLAYBACK_PERSIST_INTERVAL
+        if self.state.last_persisted_at.elapsed() >= PLAYBACK_PERSIST_INTERVAL
+            && let Some(track) = self.state.track()
+            && let Some(account_id) = self.account.read(cx).id()
         {
-            self.persist_current_playback(cx);
+            let position_ms = self.state.position.as_millis().min(u64::MAX as u128) as u64;
+            self.preferences.update(cx, |preferences, _| {
+                if let Some(snapshot) = &mut preferences.settings.current_playback
+                    && snapshot.account_id == account_id
+                    && snapshot.track_mid == track.mid
+                    && snapshot.position_ms != position_ms
+                {
+                    snapshot.position_ms = position_ms;
+                    if let Some(writer) = &preferences.writer {
+                        writer.save_position(&preferences.settings);
+                    }
+                }
+            });
+            self.state.last_persisted_at = Instant::now();
         }
         #[cfg(target_os = "linux")]
         if self.state.current_track.is_some()

@@ -10,7 +10,7 @@ use futures_util::future::{BoxFuture, FutureExt as _, Shared};
 use hashbrown::HashMap;
 use tokio::sync::Mutex;
 
-type SharedTask<V> = Shared<BoxFuture<'static, Result<V, Arc<str>>>>;
+type SharedTask<V> = Shared<BoxFuture<'static, Result<Arc<V>, Arc<str>>>>;
 
 struct InFlight<V>
 where
@@ -71,6 +71,7 @@ where
                 let task = async move {
                     operation()
                         .await
+                        .map(Arc::new)
                         .map_err(|error| Arc::<str>::from(format!("{error:#}")))
                 }
                 .boxed()
@@ -94,7 +95,9 @@ where
         if in_flight.get(&key).is_some_and(|request| request.id == id) {
             in_flight.remove(&key);
         }
-        result
+        drop(in_flight);
+        // 移除索引持有的 Shared 后，只有真正并发的调用方才需要复制整页结果。
+        result.map(Arc::unwrap_or_clone)
     }
 }
 

@@ -1557,14 +1557,14 @@ impl LyricsView {
         let compact = viewport_width < 1120.;
         let narrow = viewport_width < 900.;
         let cover_size = lyrics_cover_size(window);
-        let theme = cx.theme().clone();
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
 
         match (!self.input.mid.is_empty()).then(|| self.input.mid.clone()) {
             Some(track_mid) => {
                 let frame = self.backdrop_frame.clone();
-                let lyric_foreground = theme.foreground;
                 let lyrics = self.render_lyrics_panel(&track_mid, compact, narrow, window, cx);
+                let theme = cx.theme();
+                let lyric_foreground = theme.foreground;
                 let cover_opacity = frame.as_ref().map_or(1., |frame| frame.cover_opacity);
                 let collapse_button = if client_decorations {
                     div()

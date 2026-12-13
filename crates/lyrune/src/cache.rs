@@ -40,6 +40,7 @@ const BYTES_PER_GB: u64 = 1_000_000_000;
 const MIN_PREFETCH_BYTES: u64 = 256 * 1024;
 const MAX_PREFETCH_BYTES: u64 = 4 * 1024 * 1024;
 const PREFETCH_SECONDS: u64 = 6;
+const CACHE_VALIDATION_TTL: Duration = Duration::from_secs(30 * 60);
 const PREFIX_PROBE_BYTES: u64 = 64 * 1024;
 const CDN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(8);
 const QQ_REFERER: &str = "https://y.qq.com/";
@@ -468,17 +469,8 @@ impl AudioCache {
         track: &Track,
         quality: Quality,
     ) -> Result<PreparedStream> {
-        self.prepare_inner(vec![url.to_owned()], track, quality, true)
+        self.prepare_with_fallbacks(vec![url.to_owned()], track, quality)
             .await
-    }
-
-    pub async fn prepare_with_fallbacks(
-        &self,
-        urls: Vec<String>,
-        track: &Track,
-        quality: Quality,
-    ) -> Result<PreparedStream> {
-        self.prepare_inner(urls, track, quality, true).await
     }
 
     pub async fn prepare_encrypted(
@@ -528,49 +520,14 @@ impl AudioCache {
         let key = identity.key();
         let guard = self.key_lock(&key).lock_owned().await;
         let paths = CachePaths::new(self.root.as_ref(), &key);
-        let mut metadata = read_metadata(&paths.metadata).await;
-        let mut existing_length = file_length(&paths.media).await.unwrap_or_default();
-        if metadata
-            .as_ref()
-            .is_some_and(|metadata| metadata.identity != identity)
-            || (existing_length > 0 && metadata.is_none())
-        {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        let remote = self.inspect_remote(first_url).await.ok();
-        if let (Some(cached_metadata), Some(remote)) = (&metadata, &remote)
-            && cached_metadata.conflicts_with(remote)
-        {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-        let expected_length = remote
-            .as_ref()
-            .and_then(|remote| remote.content_length)
-            .or_else(|| {
-                metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.content_length)
-            });
-        if expected_length.is_some_and(|expected| existing_length > expected) {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-        if metadata
-            .as_ref()
-            .is_some_and(|metadata| metadata.complete && expected_length == Some(existing_length))
-        {
+        let probe = self.probe_cache(&paths, &identity, first_url).await?;
+        let existing_length = probe.existing_length;
+        if probe.complete() {
             let path = paths.media;
             let ekey = ekey.to_owned();
-            let length = expected_length.context("QQ 音乐加密音频缺少长度")?;
             // 等待方取消时阻塞任务仍会继续；缓存锁随任务移动，避免探测途中被重写。
             let (source, guard) = tokio::task::spawn_blocking(move || {
-                let source = open_validated_encrypted_file(&path, &ekey, length, format);
+                let source = open_validated_encrypted_file(&path, &ekey, existing_length, format);
                 (source, guard)
             })
             .await
@@ -583,70 +540,29 @@ impl AudioCache {
                     source,
                     _lease: self.lease(&key),
                 },
-                content_length: expected_length,
+                content_length: Some(existing_length),
                 format_hint: format.hint(),
                 cancellation: None,
             });
         }
 
-        let validator = metadata
+        let validator = probe
+            .metadata
             .as_ref()
-            .and_then(CacheMetadata::if_range_validator)
-            .map(str::to_owned);
+            .and_then(CacheMetadata::if_range_validator);
         let (response, resume_from, active_url) = self
-            .open_stream_response(&urls, &paths.media, existing_length, validator.as_deref())
+            .open_stream_response(&urls, &paths.media, existing_length, validator)
             .await
             .context("打开 QQ 音乐加密流失败")?;
-        if existing_length > 0 && resume_from == 0 {
-            metadata = None;
-        }
-        let response_remote = RemoteMetadata::from_response(&response, resume_from);
-        let content_length = response_remote
+        let metadata = self
+            .stream_metadata(identity, probe, &response, resume_from, &urls[active_url])
+            .await;
+        let content_length = metadata
             .content_length
-            .or(expected_length)
-            .or_else(|| {
-                response
-                    .content_length()
-                    .map(|remaining| resume_from.saturating_add(remaining))
-            })
             .context("QQ 音乐加密流缺少内容长度")?;
         if content_length == 0 {
             bail!("QQ 音乐返回了空的加密音频流");
         }
-        let metadata = CacheMetadata {
-            schema_version: CACHE_SCHEMA_VERSION,
-            identity,
-            content_length: Some(content_length),
-            etag: response_remote
-                .etag
-                .or_else(|| remote.as_ref().and_then(|remote| remote.etag.clone()))
-                .or_else(|| metadata.as_ref().and_then(|metadata| metadata.etag.clone())),
-            last_modified: response_remote
-                .last_modified
-                .or_else(|| {
-                    remote
-                        .as_ref()
-                        .and_then(|remote| remote.last_modified.clone())
-                })
-                .or_else(|| {
-                    metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.last_modified.clone())
-                }),
-            content_type: response_remote
-                .content_type
-                .or_else(|| {
-                    remote
-                        .as_ref()
-                        .and_then(|remote| remote.content_type.clone())
-                })
-                .or_else(|| {
-                    metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.content_type.clone())
-                }),
-            complete: false,
-        };
         let (download, cancellation) = self
             .start_stream_download(
                 urls,
@@ -695,25 +611,127 @@ impl AudioCache {
         Ok(())
     }
 
-    // 测试入口跳过远端校验，直接验证 seek 发出的 Range 请求且不发送 HEAD；
-    // 正式播放仍通过 prepare_with_fallbacks 走远端校验流程。
-    #[cfg(test)]
-    pub async fn prepare_for_seek(
+    async fn probe_cache(
         &self,
+        paths: &CachePaths,
+        identity: &CacheIdentity,
         url: &str,
-        track: &Track,
-        quality: Quality,
-    ) -> Result<PreparedStream> {
-        self.prepare_inner(vec![url.to_owned()], track, quality, false)
-            .await
+    ) -> Result<CacheProbe> {
+        let (metadata, length) =
+            tokio::join!(read_metadata(&paths.metadata), file_length(&paths.media));
+        let Some(existing_length) = length.filter(|&length| length > 0) else {
+            return Ok(CacheProbe::default());
+        };
+        let Some(mut metadata) = metadata
+            .filter(|m| m.schema_version == CACHE_SCHEMA_VERSION && m.identity == *identity)
+        else {
+            reset_media(&paths.media).await?;
+            return Ok(CacheProbe::default());
+        };
+        if metadata.complete
+            && metadata.content_length == Some(existing_length)
+            && unix_timestamp_secs()
+                .checked_sub(metadata.validated_at_secs)
+                .is_some_and(|age| age < CACHE_VALIDATION_TTL.as_secs())
+        {
+            return Ok(CacheProbe {
+                expected_length: Some(existing_length),
+                metadata: Some(metadata),
+                existing_length,
+                remote: None,
+            });
+        }
+
+        let remote = self.inspect_remote(url).await.ok();
+        let expected_length = remote
+            .as_ref()
+            .and_then(|r| r.content_length)
+            .or(metadata.content_length);
+        if remote.as_ref().is_some_and(|r| metadata.conflicts_with(r))
+            || expected_length.is_some_and(|expected| existing_length > expected)
+            || (!metadata.complete && expected_length == Some(existing_length))
+        {
+            reset_media(&paths.media).await?;
+            return Ok(CacheProbe::default());
+        }
+        let mut verified = remote.as_ref().is_some_and(|remote| {
+            (metadata.etag.is_some() && remote.etag.is_some())
+                || (metadata.last_modified.is_some() && remote.last_modified.is_some())
+        });
+        if identity.encoding == "plain"
+            && !verified
+            && let Ok(matches) = self
+                .prefix_matches(url, &paths.media, existing_length)
+                .await
+        {
+            if !matches {
+                reset_media(&paths.media).await?;
+                return Ok(CacheProbe::default());
+            }
+            verified = true;
+        }
+        if verified && metadata.complete && expected_length == Some(existing_length) {
+            metadata.validated_at_secs = unix_timestamp_secs();
+            metadata.content_length = expected_length;
+            let _ = write_metadata(&paths.metadata, &metadata).await;
+        }
+        Ok(CacheProbe {
+            metadata: Some(metadata),
+            existing_length,
+            remote,
+            expected_length,
+        })
     }
 
-    async fn prepare_inner(
+    async fn stream_metadata(
+        &self,
+        identity: CacheIdentity,
+        probe: CacheProbe,
+        response: &Response,
+        resume_from: u64,
+        url: &str,
+    ) -> CacheMetadata {
+        let mut headers = RemoteMetadata::from_response(response, resume_from);
+        headers.content_length = headers.content_length.or_else(|| {
+            response
+                .content_length()
+                .map(|remaining| resume_from.saturating_add(remaining))
+        });
+        let mut remote = probe.remote;
+        if headers.content_length.is_none() && probe.expected_length.is_none() && remote.is_none() {
+            remote = self.inspect_remote(url).await.ok();
+        }
+        if let Some(remote) = remote {
+            headers.content_length = headers.content_length.or(remote.content_length);
+            headers.etag = headers.etag.or(remote.etag);
+            headers.last_modified = headers.last_modified.or(remote.last_modified);
+            headers.content_type = headers.content_type.or(remote.content_type);
+        }
+        if resume_from > 0
+            && let Some(cached) = probe.metadata
+        {
+            headers.content_length = headers.content_length.or(cached.content_length);
+            headers.etag = headers.etag.or(cached.etag);
+            headers.last_modified = headers.last_modified.or(cached.last_modified);
+            headers.content_type = headers.content_type.or(cached.content_type);
+        }
+        CacheMetadata {
+            schema_version: CACHE_SCHEMA_VERSION,
+            identity,
+            content_length: headers.content_length,
+            etag: headers.etag,
+            last_modified: headers.last_modified,
+            content_type: headers.content_type,
+            complete: false,
+            validated_at_secs: 0,
+        }
+    }
+
+    pub async fn prepare_with_fallbacks(
         &self,
         urls: Vec<String>,
         track: &Track,
         quality: Quality,
-        validate_remote: bool,
     ) -> Result<PreparedStream> {
         let urls = unique_urls(urls);
         let primary_url = urls.first().context("歌曲没有可用的 CDN 下载地址")?;
@@ -727,62 +745,9 @@ impl AudioCache {
         let guard = lock.lock_owned().await;
         let paths = CachePaths::new(self.root.as_ref(), &key);
 
-        let mut metadata = read_metadata(&paths.metadata).await;
-        let mut existing_length = file_length(&paths.media).await.unwrap_or_default();
-        if metadata
-            .as_ref()
-            .is_some_and(|metadata| metadata.identity != identity)
-            || (existing_length > 0 && metadata.is_none())
-        {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        let remote = if validate_remote {
-            self.inspect_remote(primary_url).await.ok()
-        } else {
-            None
-        };
-        if let (Some(cached_metadata), Some(remote)) = (&metadata, &remote)
-            && cached_metadata.conflicts_with(remote)
-        {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        if validate_remote
-            && existing_length > 0
-            && !has_shared_validator(metadata.as_ref(), remote.as_ref())
-            && self
-                .prefix_matches(primary_url, &paths.media, existing_length)
-                .await
-                .is_ok_and(|matches| !matches)
-        {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        let expected_length = remote
-            .as_ref()
-            .and_then(|remote| remote.content_length)
-            .or_else(|| {
-                metadata
-                    .as_ref()
-                    .and_then(|metadata| metadata.content_length)
-            });
-        if expected_length.is_some_and(|expected| existing_length > expected) {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        if existing_length > 0
-            && expected_length == Some(existing_length)
-            && metadata.as_ref().is_some_and(|metadata| metadata.complete)
-        {
+        let probe = self.probe_cache(&paths, &identity, primary_url).await?;
+        let existing_length = probe.existing_length;
+        if probe.complete() {
             let path = paths.media;
             let (source, _guard) = tokio::task::spawn_blocking(move || {
                 let source = File::open(path);
@@ -802,70 +767,19 @@ impl AudioCache {
                 cancellation: None,
             });
         }
-        if existing_length > 0 && expected_length == Some(existing_length) {
-            reset_media(&paths.media).await?;
-            metadata = None;
-            existing_length = 0;
-        }
-
-        let validator = metadata
+        let validator = probe
+            .metadata
             .as_ref()
-            .and_then(CacheMetadata::if_range_validator)
-            .map(str::to_owned);
+            .and_then(CacheMetadata::if_range_validator);
         let (response, resume_from, active_url) = self
-            .open_stream_response(&urls, &paths.media, existing_length, validator.as_deref())
+            .open_stream_response(&urls, &paths.media, existing_length, validator)
             .await?;
-        if existing_length > 0 && resume_from == 0 {
-            metadata = None;
-        }
-
-        let response_remote = RemoteMetadata::from_response(&response, resume_from);
-        let content_length = response_remote
-            .content_length
-            .or(expected_length)
-            .or_else(|| {
-                response
-                    .content_length()
-                    .map(|remaining| resume_from.saturating_add(remaining))
-            });
-        if content_length == Some(0) {
+        let metadata = self
+            .stream_metadata(identity, probe, &response, resume_from, &urls[active_url])
+            .await;
+        if metadata.content_length == Some(0) {
             bail!("QQ 音乐返回了空音频流");
         }
-
-        let metadata = CacheMetadata {
-            schema_version: CACHE_SCHEMA_VERSION,
-            identity,
-            content_length,
-            etag: response_remote
-                .etag
-                .or_else(|| remote.as_ref().and_then(|remote| remote.etag.clone()))
-                .or_else(|| metadata.as_ref().and_then(|metadata| metadata.etag.clone())),
-            last_modified: response_remote
-                .last_modified
-                .or_else(|| {
-                    remote
-                        .as_ref()
-                        .and_then(|remote| remote.last_modified.clone())
-                })
-                .or_else(|| {
-                    metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.last_modified.clone())
-                }),
-            content_type: response_remote
-                .content_type
-                .or_else(|| {
-                    remote
-                        .as_ref()
-                        .and_then(|remote| remote.content_type.clone())
-                })
-                .or_else(|| {
-                    metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.content_type.clone())
-                }),
-            complete: false,
-        };
         let content_length = metadata.content_length;
         let (download, cancellation) = self
             .start_stream_download(
@@ -1227,12 +1141,31 @@ struct CacheMetadata {
     last_modified: Option<String>,
     content_type: Option<String>,
     complete: bool,
+    #[serde(default)]
+    validated_at_secs: u64,
+}
+
+#[derive(Default)]
+struct CacheProbe {
+    metadata: Option<CacheMetadata>,
+    existing_length: u64,
+    remote: Option<RemoteMetadata>,
+    expected_length: Option<u64>,
+}
+
+impl CacheProbe {
+    fn complete(&self) -> bool {
+        self.expected_length == Some(self.existing_length)
+            && self
+                .metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.complete)
+    }
 }
 
 impl CacheMetadata {
     fn conflicts_with(&self, remote: &RemoteMetadata) -> bool {
-        self.schema_version != CACHE_SCHEMA_VERSION
-            || different(self.content_length, remote.content_length)
+        different(self.content_length, remote.content_length)
             || different_ref(self.etag.as_deref(), remote.etag.as_deref())
             || different_ref(
                 self.last_modified.as_deref(),
@@ -1298,14 +1231,6 @@ fn parse_content_range(value: &str) -> Option<ContentRange> {
         start: start.parse().ok()?,
         total: (total != "*").then(|| total.parse().ok()).flatten(),
     })
-}
-
-fn has_shared_validator(metadata: Option<&CacheMetadata>, remote: Option<&RemoteMetadata>) -> bool {
-    let Some((metadata, remote)) = metadata.zip(remote) else {
-        return false;
-    };
-    (metadata.etag.is_some() && remote.etag.is_some())
-        || (metadata.last_modified.is_some() && remote.last_modified.is_some())
 }
 
 fn different<T: Eq + Copy>(left: Option<T>, right: Option<T>) -> bool {
@@ -1674,6 +1599,9 @@ impl SourceStream for ResumeSource {
             .is_none_or(|content_length| content_length == file_length);
         self.metadata.complete =
             result.is_ok() && outcome == StreamOutcome::Completed && expected_complete;
+        if self.metadata.complete {
+            self.metadata.validated_at_secs = unix_timestamp_secs();
+        }
         let mut indexed_length = file_length;
         if !self.metadata.complete && self.random_accessed {
             let _ = tokio::fs::OpenOptions::new()
@@ -2013,6 +1941,7 @@ mod tests {
             payload.as_ref().as_slice()
         );
 
+        assert_eq!(head_requests.load(Ordering::SeqCst), 1);
         let request_count = requested_ranges.lock().expect("requested range lock").len();
         let cached = cache
             .prepare(&url, &track, Quality::High)
@@ -2030,11 +1959,22 @@ mod tests {
         .await
         .expect("cached reader task");
         assert_eq!(cached_bytes, payload.as_ref().as_slice());
+        assert_eq!(head_requests.load(Ordering::SeqCst), 1);
         assert_eq!(
             requested_ranges.lock().expect("requested range lock").len(),
             request_count
         );
 
+        let mut metadata = super::read_metadata(&paths.metadata).await.unwrap();
+        metadata.validated_at_secs = 0;
+        super::write_metadata(&paths.metadata, &metadata)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let cached = cache.prepare(&url, &track, Quality::High).await.unwrap();
+            assert!(matches!(cached.source, CachedAudioSource::Complete { .. }));
+        }
+        assert_eq!(head_requests.load(Ordering::SeqCst), 2);
         server.abort();
         let _ = fs::remove_dir_all(root);
     }
@@ -2164,7 +2104,7 @@ mod tests {
         let track = track("seek-song", "seek-media", "Seek test");
         let url = format!("http://{address}/audio");
         let prepared = cache
-            .prepare_for_seek(&url, &track, Quality::High)
+            .prepare_with_fallbacks(vec![url], &track, Quality::High)
             .await
             .expect("prepare seekable stream");
         let seek_start = 1600 * 1024_u64;

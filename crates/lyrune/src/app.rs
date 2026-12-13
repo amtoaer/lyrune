@@ -881,15 +881,19 @@ impl LyruneView {
                             .right_0()
                             .bottom_0()
                             .h(available_height)
-                            // 零高度裁剪仍会执行子视图布局；隐藏时缓存，保留资源预热与状态失效。
-                            .child(if self.cover_backdrop_visible {
-                                self.lyrics_view.clone().into_any_element()
-                            } else {
-                                self.lyrics_view
-                                    .clone()
-                                    .cached(StyleRefinement::default().size_full())
-                                    .into_any_element()
-                            }),
+                            // 过渡时裁剪逐帧变化；稳定时由歌词高亮、滚动及封面动画自行使缓存失效。
+                            .child(
+                                if self.cover_backdrop_visible
+                                    && !self.cover_backdrop_fully_expanded
+                                {
+                                    self.lyrics_view.clone().into_any_element()
+                                } else {
+                                    self.lyrics_view
+                                        .clone()
+                                        .cached(StyleRefinement::default().size_full())
+                                        .into_any_element()
+                                },
+                            ),
                     ),
             )
             .into_any_element()

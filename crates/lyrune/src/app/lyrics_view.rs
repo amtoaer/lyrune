@@ -1152,11 +1152,14 @@ impl LyricsView {
         })
     }
 
-    pub(super) fn request_lyric_animation_frame(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn needs_lyric_frames(&self, reduce_motion: bool) -> bool {
+        self.window_visible
+            && self.input.visible
+            && matches!(&self.input.content, LyricsContent::Ready(lyrics) if !lyrics.lines.is_empty())
+            && (self.input.advancing || self.lyric_motion_is_active(reduce_motion))
+    }
+
+    fn request_lyric_animation_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.lyric_animation_frame_pending {
             return;
         }
@@ -1168,9 +1171,7 @@ impl LyricsView {
                 return;
             }
             this.lyric_animation_frame_pending = false;
-            if !this.input.visible
-                || !this.input.advancing && !this.lyric_motion_is_active(cx.reduce_motion())
-            {
+            if !this.needs_lyric_frames(cx.reduce_motion()) {
                 this.reset_lyric_animation_frames();
                 return;
             }
@@ -1752,9 +1753,7 @@ impl Render for LyricsView {
         }
         let element = self.render_cover_backdrop(window, cx);
         // 滚动目标在本帧绘制时才确定，暂停时也需要继续请求帧直到滚动结束。
-        if self.input.visible
-            && (self.input.advancing || self.lyric_motion_is_active(cx.reduce_motion()))
-        {
+        if self.needs_lyric_frames(cx.reduce_motion()) {
             self.request_lyric_animation_frame(window, cx);
         }
         element
@@ -1771,8 +1770,8 @@ mod tests {
         DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT, FrameRate,
     };
     use gpui::{
-        AppContext as _, Context, Entity, IntoElement, Render, RenderImage, TestAppContext,
-        VisualTestContext, Window, font, px,
+        AppContext as _, Context, Entity, IntoElement, Render, RenderImage, Styled as _,
+        TestAppContext, VisualTestContext, Window, font, px,
     };
     use std::sync::Arc;
     use std::time::Duration;
@@ -1822,17 +1821,21 @@ mod tests {
         cx.update(gpui_component::init);
         cx.executor().allow_parking();
 
-        struct BackdropTestRoot(Entity<LyricsView>);
+        struct BackdropTestRoot(Entity<LyricsView>, bool);
         impl Render for BackdropTestRoot {
             fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                if !self.1 {
+                    self.0
+                        .update(cx, |view, cx| view.prepare_backdrop(window, cx));
+                }
                 self.0
-                    .update(cx, |view, cx| view.prepare_backdrop(window, cx));
-                self.0.clone()
+                    .clone()
+                    .cached(gpui::StyleRefinement::default().size_full())
             }
         }
 
         let view = cx.new(|_| LyricsView::new(None, font(".SystemUIFont")));
-        let (_, cx) = cx.add_window_view(|_, _| BackdropTestRoot(view.clone()));
+        let (root, cx) = cx.add_window_view(|_, _| BackdropTestRoot(view.clone(), false));
         let cover = |gray| {
             let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([gray, gray, gray, 255]));
             Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
@@ -1853,10 +1856,14 @@ mod tests {
                 };
                 view.set_input(input, Duration::ZERO, cx);
             });
+            if view.read_with(cx, |view, _| view.backdrop.pending.is_some()) {
+                // 推进测试时钟也会执行待处理的任务，先阻止背景提前提交。
+                root.update(cx, |root, _| root.1 = true);
+                cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
+                root.update(cx, |root, _| root.1 = false);
+            }
             // 测试 HTTP 客户端一律返回 404，封面以失败告终，仍会触发切换。
             while view.read_with(cx, |view, _| view.backdrop.pending.is_some()) {
-                // 等待背景的时间不应算入封面动画。
-                cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
                 cx.update(|window, _| window.refresh());
                 cx.run_until_parked();
             }
@@ -1869,6 +1876,7 @@ mod tests {
         view.read_with(cx, |view, _| {
             assert_eq!(view.previous_cover.as_ref(), Some(&first));
             assert_eq!(view.backdrop_frame.as_ref().unwrap().cover_opacity, 0.);
+            assert!(!view.lyric_animation_frame_pending);
         });
         cx.cx.executor().advance_clock(LYRIC_COVER_SWITCH_DURATION);
         assert_eq!(render("second", true, cx).as_deref(), Some("first"));

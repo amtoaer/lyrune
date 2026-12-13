@@ -254,14 +254,18 @@ impl PlayerControlsView {
         let scroll = self.queue_scroll.clone();
         let current_mid = self.track.as_ref().map(|track| track.mid.clone());
         let controls = cx.entity().downgrade();
-        let current_index = current_mid
-            .as_ref()
-            .and_then(|mid| tracks.iter().position(|track| track.mid == *mid));
+        let open_tracks = tracks.clone();
+        let open_track = self.track.clone();
         let open_scroll = scroll.clone();
         Popover::new("playback-queue")
             .anchor(Anchor::BottomRight)
             .on_open_change(move |open, _, _| {
-                if *open && let Some(index) = current_index {
+                if *open
+                    && let Some(current) = &open_track
+                    && let Some(index) = open_tracks
+                        .iter()
+                        .position(|track| track.mid == current.mid)
+                {
                     open_scroll.scroll_to_item_strict(index, ScrollStrategy::Center);
                 }
             })

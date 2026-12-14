@@ -2474,7 +2474,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2657,7 +2657,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2668,7 +2668,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "criterion",
@@ -2679,7 +2679,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2689,7 +2689,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2707,7 +2707,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2722,7 +2722,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2761,7 +2761,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2782,7 +2782,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2825,7 +2825,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2864,7 +2864,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2894,7 +2894,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -2922,7 +2922,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -2930,7 +2930,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "etagere",
@@ -2946,7 +2946,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2973,7 +2973,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "async-task",
  "backtrace",
@@ -2988,7 +2988,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "schemars",
  "serde",
@@ -2998,7 +2998,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "heapless",
  "rayon",
@@ -3007,7 +3007,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/amtoaer/gpui?rev=4b41fe940c106743ab941e93ace661fd1600a4ab#4b41fe940c106743ab941e93ace661fd1600a4ab"
+source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "anyhow",
  "log",
@@ -4427,8 +4427,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 [[package]]
 name = "naga"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -4453,8 +4452,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2428c828d90a9e4a88a0ad1a1e963136a5ae7e852c3bd9c120d6e0cdafa80cc3"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -8541,8 +8539,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "317ad7329421c30fe5a69a906f730dc07af8a20df6341d9289fcff9af7a9b4cf"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -8571,8 +8568,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6db6d9be1e22e62742c9471baaa551f6a24accc60ae49deb1c57e43555072827"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -8607,8 +8603,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7e39e024e1959e515a4f8d25a9b5210e0dc241d9fba1db8d1dd627dfa3f5b58"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "wgpu-hal",
 ]
@@ -8616,8 +8611,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbc2a9ba7de68873a70ed524f73df471bd8feab47c60993cd265a397972f8dee"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "wgpu-hal",
 ]
@@ -8625,8 +8619,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6678f1b473c26671bcf09fe0e751e56e99a474292e5db391d4fbd459840c520b"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "wgpu-hal",
 ]
@@ -8634,8 +8627,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-wasm"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87cd8f624ff9d4f905655470cce53738d745f59d68ed8da1909ffbe4e4ae39d7"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "wgpu-hal",
 ]
@@ -8643,8 +8635,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e74fbf1552b6da5fde02f849a941b88f3758e739f1a4d28eef9a5bce03b7a0c9"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "wgpu-hal",
 ]
@@ -8652,8 +8643,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97ba5a341557bbb85a670e1f710ea500d069013d4add5b23eea7548a3755e2db"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -8706,8 +8696,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4f06350741a4f03d1e075819766f5424b5fd5dafa7b3d150db2d1bda3901229"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -8716,8 +8705,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d69b34b28350a5c6690d7023ebf72be32c9d1abed381045a0b6bdc067f20ba8"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "cfg-if",
  "lock_api",
@@ -8730,8 +8718,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "31.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0862eb6089dfbf04cf0a669346e700bd80299dba6c523c648b0d3fa57b155878"
+source = "git+https://github.com/amtoaer/wgpu?rev=3e8830d9ad5950737c43a65a19f460155f66ccad#3e8830d9ad5950737c43a65a19f460155f66ccad"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",

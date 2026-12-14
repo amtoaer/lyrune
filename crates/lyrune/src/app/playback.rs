@@ -630,30 +630,37 @@ impl Playback {
         let (sender, mut receiver) = mpsc::channel(1);
         let cancel = self.state.load.cancel.clone();
         drop(RUNTIME.spawn(async move {
+            let mut reused_options = reused_options;
+            let mut retried = false;
             let result = async {
-                let (stream, location, available_qualities) = prepare_playback_stream(
-                    &audio_cache,
-                    &client,
-                    &credential,
-                    &track,
-                    desired_quality,
-                    reused_options,
-                    &sender,
-                    &cancel,
-                )
-                .await?;
-                anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
-                let download = stream.cancellation.clone();
-                let decoder =
-                    tokio::task::spawn_blocking(move || PreparedPlayback::new(stream, resume_at));
-                let Some(result) = cancel.run_until_cancelled(decoder).await else {
-                    if let Some(download) = download {
-                        download.cancel();
+                loop {
+                    let (stream, location, available_qualities) = prepare_playback_stream(
+                        &audio_cache,
+                        &client,
+                        &credential,
+                        &track,
+                        desired_quality,
+                        reused_options,
+                        &sender,
+                        &cancel,
+                    )
+                    .await?;
+                    anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
+                    let key = stream.source.complete_key().map(str::to_owned);
+                    let playback = PreparedPlayback::prepare(stream, resume_at, &cancel).await;
+                    if let Err(error) = &playback
+                        && let Some(key) = key
+                        && PreparedPlayback::invalid_audio(error)
+                    {
+                        audio_cache.invalidate(&key, &cancel).await?;
+                        if !retried {
+                            retried = true;
+                            reused_options = Some(location.options);
+                            continue;
+                        }
                     }
-                    anyhow::bail!("音源准备已取消");
-                };
-                let playback = result.context("音频解码准备任务异常退出")??;
-                Ok::<_, anyhow::Error>((playback, location, available_qualities))
+                    break Ok::<_, anyhow::Error>((playback?, location, available_qualities));
+                }
             }
             .await;
             if !cancel.is_cancelled() {

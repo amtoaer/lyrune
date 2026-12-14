@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
+use rodio::decoder::DecoderError;
 use rodio::{Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source as _};
 use tokio_util::sync::CancellationToken;
 
@@ -17,7 +18,34 @@ pub struct PreparedPlayback {
 }
 
 impl PreparedPlayback {
-    pub fn new(stream: PreparedStream, resume_at: Duration) -> Result<Self> {
+    pub async fn prepare(
+        stream: PreparedStream,
+        resume_at: Duration,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let download = stream.cancellation.clone();
+        let decoder = tokio::task::spawn_blocking(move || Self::new(stream, resume_at));
+        let Some(result) = cancel.run_until_cancelled(decoder).await else {
+            if let Some(download) = download {
+                download.cancel();
+            }
+            anyhow::bail!("音源准备已取消");
+        };
+        result.context("音频解码准备任务异常退出")?
+    }
+
+    pub fn invalid_audio(error: &anyhow::Error) -> bool {
+        matches!(
+            error.downcast_ref::<DecoderError>(),
+            Some(
+                DecoderError::UnrecognizedFormat
+                    | DecoderError::DecodeError(_)
+                    | DecoderError::NoStreams
+            )
+        )
+    }
+
+    fn new(stream: PreparedStream, resume_at: Duration) -> Result<Self> {
         let builder = Decoder::builder()
             .with_data(BufReader::new(stream.source))
             .with_hint(stream.format_hint)

@@ -39,7 +39,6 @@ const BYTES_PER_GB: u64 = 1_000_000_000;
 const MIN_PREFETCH_BYTES: u64 = 256 * 1024;
 const MAX_PREFETCH_BYTES: u64 = 4 * 1024 * 1024;
 const PREFETCH_SECONDS: u64 = 6;
-const CACHE_VALIDATION_TTL: Duration = Duration::from_secs(30 * 60);
 const PREFIX_PROBE_BYTES: u64 = 64 * 1024;
 const CDN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(8);
 const QQ_REFERER: &str = "https://y.qq.com/";
@@ -519,8 +518,8 @@ impl AudioCache {
                 if !cancel.is_cancelled()
                     && error.downcast_ref::<EncryptedCacheMismatch>().is_some() =>
             {
-                self.invalidate_encrypted_cache(track, quality, &source_variant)
-                    .await?;
+                let key = CacheIdentity::encrypted(track, quality, &source_variant).key();
+                self.invalidate(&key, cancel).await?;
                 self.prepare_encrypted_once(urls, ekey, track, quality, format, cancel)
                     .await
             }
@@ -630,18 +629,15 @@ impl AudioCache {
         })
     }
 
-    async fn invalidate_encrypted_cache(
-        &self,
-        track: &Track,
-        quality: Quality,
-        source_variant: &str,
-    ) -> Result<()> {
-        let key = CacheIdentity::encrypted(track, quality, source_variant).key();
-        let _guard = self.key_lock(&key).lock_owned().await;
-        let paths = CachePaths::new(self.root.as_ref(), &key);
+    pub(crate) async fn invalidate(&self, key: &str, cancel: &CancellationToken) -> Result<()> {
+        let _guard = cancel
+            .run_until_cancelled(self.key_lock(key).lock_owned())
+            .await
+            .context("音源准备已取消")?;
+        let paths = CachePaths::new(self.root.as_ref(), key);
         reset_media(&paths.media).await?;
         let _ = tokio::fs::remove_file(&paths.metadata).await;
-        self.record_access(&key, 0).await;
+        self.record_access(key, 0).await;
         Ok(())
     }
 
@@ -657,18 +653,13 @@ impl AudioCache {
         let Some(existing_length) = length.filter(|&length| length > 0) else {
             return Ok(CacheProbe::default());
         };
-        let Some(mut metadata) = metadata
+        let Some(metadata) = metadata
             .filter(|m| m.schema_version == CACHE_SCHEMA_VERSION && m.identity == *identity)
         else {
             reset_media(&paths.media).await?;
             return Ok(CacheProbe::default());
         };
-        if metadata.complete
-            && metadata.content_length == Some(existing_length)
-            && unix_timestamp_secs()
-                .checked_sub(metadata.validated_at_secs)
-                .is_some_and(|age| age < CACHE_VALIDATION_TTL.as_secs())
-        {
+        if metadata.complete && metadata.content_length == Some(existing_length) {
             return Ok(CacheProbe {
                 expected_length: Some(existing_length),
                 metadata: Some(metadata),
@@ -693,27 +684,19 @@ impl AudioCache {
             reset_media(&paths.media).await?;
             return Ok(CacheProbe::default());
         }
-        let mut verified = remote.as_ref().is_some_and(|remote| {
+        let verified = remote.as_ref().is_some_and(|remote| {
             (metadata.etag.is_some() && remote.etag.is_some())
                 || (metadata.last_modified.is_some() && remote.last_modified.is_some())
         });
         if identity.encoding == "plain"
             && !verified
-            && let Ok(matches) = cancel
+            && let Ok(false) = cancel
                 .run_until_cancelled(self.prefix_matches(url, &paths.media, existing_length))
                 .await
                 .context("音源准备已取消")?
         {
-            if !matches {
-                reset_media(&paths.media).await?;
-                return Ok(CacheProbe::default());
-            }
-            verified = true;
-        }
-        if verified && metadata.complete && expected_length == Some(existing_length) {
-            metadata.validated_at_secs = unix_timestamp_secs();
-            metadata.content_length = expected_length;
-            let _ = write_metadata(&paths.metadata, &metadata).await;
+            reset_media(&paths.media).await?;
+            return Ok(CacheProbe::default());
         }
         Ok(CacheProbe {
             metadata: Some(metadata),
@@ -763,7 +746,6 @@ impl AudioCache {
             last_modified: headers.last_modified,
             content_type: headers.content_type,
             complete: false,
-            validated_at_secs: 0,
         }
     }
 
@@ -1127,6 +1109,15 @@ pub(crate) enum CachedAudioSource {
     },
 }
 
+impl CachedAudioSource {
+    pub(crate) fn complete_key(&self) -> Option<&str> {
+        match self {
+            Self::Complete { _lease, .. } | Self::Encrypted { _lease, .. } => Some(&_lease.key),
+            Self::Streaming { .. } | Self::EncryptedStreaming { .. } => None,
+        }
+    }
+}
+
 impl Read for CachedAudioSource {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -1202,8 +1193,6 @@ struct CacheMetadata {
     last_modified: Option<String>,
     content_type: Option<String>,
     complete: bool,
-    #[serde(default)]
-    validated_at_secs: u64,
 }
 
 #[derive(Default)]
@@ -1664,7 +1653,7 @@ impl SourceStream for ResumeSource {
         self.metadata.complete =
             result.is_ok() && outcome == StreamOutcome::Completed && expected_complete;
         if self.metadata.complete {
-            self.metadata.validated_at_secs = unix_timestamp_secs();
+            self.metadata.content_length = Some(file_length);
         }
         let mut indexed_length = file_length;
         if !self.metadata.complete && self.random_accessed {
@@ -2047,16 +2036,10 @@ mod tests {
             request_count
         );
 
-        let mut metadata = super::read_metadata(&paths.metadata).await.unwrap();
-        metadata.validated_at_secs = 0;
-        super::write_metadata(&paths.metadata, &metadata)
-            .await
-            .unwrap();
-        for _ in 0..2 {
-            let cached = cache.prepare(&url, &track, Quality::High).await.unwrap();
-            assert!(matches!(cached.source, CachedAudioSource::Complete { .. }));
-        }
-        assert_eq!(head_requests.load(Ordering::SeqCst), 2);
+        let reopened = AudioCache::with_root(root.clone()).unwrap();
+        let cached = reopened.prepare(&url, &track, Quality::High).await.unwrap();
+        assert!(matches!(cached.source, CachedAudioSource::Complete { .. }));
+        assert_eq!(head_requests.load(Ordering::SeqCst), 1);
         server.abort();
         let _ = fs::remove_dir_all(root);
     }

@@ -238,7 +238,7 @@ impl AudioCache {
     }
 
     #[cfg(test)]
-    fn with_root(root: PathBuf) -> Result<Self> {
+    pub(crate) fn with_root(root: PathBuf) -> Result<Self> {
         Self::with_root_and_limit(root, u64::MAX)
     }
 
@@ -648,25 +648,15 @@ impl AudioCache {
         url: &str,
         cancel: &CancellationToken,
     ) -> Result<CacheProbe> {
-        let (metadata, length) =
-            tokio::join!(read_metadata(&paths.metadata), file_length(&paths.media));
-        let Some(existing_length) = length.filter(|&length| length > 0) else {
-            return Ok(CacheProbe::default());
-        };
-        let Some(metadata) = metadata
-            .filter(|m| m.schema_version == CACHE_SCHEMA_VERSION && m.identity == *identity)
-        else {
+        let probe = CacheProbe::local(paths, identity).await;
+        if probe.existing_length == 0 || probe.complete() {
+            return Ok(probe);
+        }
+        let existing_length = probe.existing_length;
+        let Some(metadata) = probe.metadata else {
             reset_media(&paths.media).await?;
             return Ok(CacheProbe::default());
         };
-        if metadata.complete && metadata.content_length == Some(existing_length) {
-            return Ok(CacheProbe {
-                expected_length: Some(existing_length),
-                metadata: Some(metadata),
-                existing_length,
-                remote: None,
-            });
-        }
 
         let remote = cancel
             .run_until_cancelled(self.inspect_remote(url))
@@ -749,6 +739,52 @@ impl AudioCache {
         }
     }
 
+    pub(crate) async fn prepare_cached(
+        &self,
+        track: &Track,
+        quality: Quality,
+        cancel: &CancellationToken,
+    ) -> Result<Option<PreparedStream>> {
+        let identity = CacheIdentity::new(track, quality);
+        let key = identity.key();
+        let guard = cancel
+            .run_until_cancelled(self.key_lock(&key).lock_owned())
+            .await
+            .context("音源准备已取消")?;
+        let paths = CachePaths::new(self.root.as_ref(), &key);
+        let probe = CacheProbe::local(&paths, &identity).await;
+        if !probe.complete() {
+            return Ok(None);
+        }
+        self.open_complete(paths.media, &key, probe.existing_length, quality, guard)
+            .await
+            .map(Some)
+    }
+
+    async fn open_complete(
+        &self,
+        path: PathBuf,
+        key: &str,
+        length: u64,
+        quality: Quality,
+        guard: OwnedMutexGuard<()>,
+    ) -> Result<PreparedStream> {
+        let (source, _guard) = tokio::task::spawn_blocking(move || (File::open(path), guard))
+            .await
+            .context("歌曲缓存打开任务异常退出")?;
+        let source = source.context("无法打开已缓存的歌曲")?;
+        self.record_access(key, length).await;
+        Ok(PreparedStream {
+            source: CachedAudioSource::Complete {
+                source,
+                _lease: self.lease(key),
+            },
+            content_length: Some(length),
+            format_hint: quality_format_hint(quality),
+            cancellation: None,
+        })
+    }
+
     pub async fn prepare_with_fallbacks(
         &self,
         urls: Vec<String>,
@@ -775,24 +811,9 @@ impl AudioCache {
             .await?;
         let existing_length = probe.existing_length;
         if probe.complete() {
-            let path = paths.media;
-            let (source, _guard) = tokio::task::spawn_blocking(move || {
-                let source = File::open(path);
-                (source, guard)
-            })
-            .await
-            .context("歌曲缓存打开任务异常退出")?;
-            let source = source.context("无法打开已缓存的歌曲")?;
-            self.record_access(&key, existing_length).await;
-            return Ok(PreparedStream {
-                source: CachedAudioSource::Complete {
-                    source,
-                    _lease: self.lease(&key),
-                },
-                content_length: Some(existing_length),
-                format_hint: quality_format_hint(quality),
-                cancellation: None,
-            });
+            return self
+                .open_complete(paths.media, &key, existing_length, quality, guard)
+                .await;
         }
         let validator = probe
             .metadata
@@ -1204,6 +1225,22 @@ struct CacheProbe {
 }
 
 impl CacheProbe {
+    async fn local(paths: &CachePaths, identity: &CacheIdentity) -> Self {
+        let (metadata, length) =
+            tokio::join!(read_metadata(&paths.metadata), file_length(&paths.media));
+        let Some(existing_length) = length.filter(|&length| length > 0) else {
+            return Self::default();
+        };
+        let metadata = metadata
+            .filter(|m| m.schema_version == CACHE_SCHEMA_VERSION && m.identity == *identity);
+        Self {
+            expected_length: metadata.as_ref().and_then(|m| m.content_length),
+            metadata,
+            existing_length,
+            remote: None,
+        }
+    }
+
     fn complete(&self) -> bool {
         self.expected_length == Some(self.existing_length)
             && self
@@ -1976,6 +2013,14 @@ mod tests {
         let partial_length = file_length(&paths.media).await.expect("partial cache file");
         assert!(partial_length >= MIN_PREFETCH_BYTES);
         assert!(partial_length < payload.len() as u64);
+        assert!(
+            cache
+                .prepare_cached(&track, Quality::High, &CancellationToken::new())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(head_requests.load(Ordering::SeqCst), 0);
 
         let second = cache
             .prepare(&url, &track, Quality::High)

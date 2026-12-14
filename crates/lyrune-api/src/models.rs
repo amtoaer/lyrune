@@ -301,6 +301,16 @@ impl Quality {
 }
 
 impl Track {
+    pub fn preferred_quality_from_metadata(&self, preferred: Quality) -> Option<Quality> {
+        let candidates = Quality::ALL
+            .into_iter()
+            .filter(|&quality| self.metadata_allows_quality(quality))
+            .collect::<Vec<_>>();
+        Quality::fallback_order(&candidates, preferred)
+            .first()
+            .copied()
+    }
+
     pub(crate) fn metadata_allows_quality(&self, quality: Quality) -> bool {
         let size = match quality {
             Quality::Standard => self.standard_size_bytes,

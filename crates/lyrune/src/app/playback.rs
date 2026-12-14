@@ -360,12 +360,14 @@ pub(super) struct PlaybackLoad {
     pub(super) track: Option<usize>,
     // 加载中再次切换音质时沿用原来的播放意图，此时不能从已停止的音频设备推断。
     pub(super) autoplay: bool,
+    pub(super) loading_qualities: bool,
 }
 
 impl PlaybackLoad {
     // 停止和退出需要先失效，再停止设备，最后清除加载标记。
     pub(super) fn invalidate(&mut self) -> u64 {
         std::mem::take(&mut self.cancel).cancel();
+        self.loading_qualities = false;
         self.presentation = None;
         self.generation = self.generation.wrapping_add(1);
         self.generation
@@ -436,43 +438,53 @@ enum PlaybackLoadEvent {
 
 // 只准备音源，不读取或修改界面状态；返回后仍由 GPUI 接收端检查播放版本。
 #[allow(clippy::too_many_arguments)]
-async fn prepare_playback_stream(
+async fn prepare_playback(
     audio_cache: &AudioCache,
     client: &ProtocolClient,
     credential: &CredentialSession,
     track: &Track,
     desired_quality: Quality,
-    reused_options: Option<Vec<PlaybackOption>>,
+    resume_at: Duration,
+    mut options: Vec<PlaybackOption>,
     sender: &mpsc::Sender<PlaybackLoadEvent>,
     cancel: &CancellationToken,
-) -> anyhow::Result<(PreparedStream, PlaybackLocation, Vec<Quality>)> {
-    // 旧地址可能已过期；复用失败后重新解析音源，再尝试当前可用的音质。
-    let reused_stream = if let Some(options) = reused_options
-        && let Some(option) = options
+) -> anyhow::Result<(PreparedPlayback, PlaybackLocation, Vec<Quality>)> {
+    // 只检查元数据允许的首选档；本地存在较低档不能证明账号拿不到更高音质。
+    let mut cached = match track.preferred_quality_from_metadata(desired_quality) {
+        Some(quality) => audio_cache
+            .prepare_cached(track, quality, cancel)
+            .await?
+            .map(|stream| (quality, stream)),
+        None => None,
+    };
+    let mut retried = false;
+    loop {
+        // 旧地址可能已过期；复用失败后重新解析音源，再尝试当前可用的音质。
+        let reused = if let Some(hit) = cached.take() {
+            Some(hit)
+        } else if let Some(option) = options
             .iter()
             .find(|option| option.quality == desired_quality)
-    {
-        prepare_playback_option(audio_cache, option, track, cancel)
-            .await
-            .ok()
-            .map(|stream| {
-                (
-                    desired_quality,
-                    stream,
-                    options.iter().map(|option| option.quality).collect(),
-                    options,
-                )
-            })
-    } else {
-        None
-    };
-    let (quality, stream, available_qualities, options) = match reused_stream {
-        Some(reused) => reused,
-        None => {
+        {
+            prepare_playback_option(audio_cache, option, track, cancel)
+                .await
+                .ok()
+                .map(|stream| (desired_quality, stream))
+        } else {
+            None
+        };
+        let (quality, stream, available_qualities) = if let Some((quality, stream)) = reused {
+            let available = if options.is_empty() {
+                vec![quality]
+            } else {
+                options.iter().map(|option| option.quality).collect()
+            };
+            (quality, stream, available)
+        } else {
             anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let _ = sender.send(PlaybackLoadEvent::ResolvingOptions).await;
             // 音源解析可能同时刷新账号凭据；让该请求完成，但不再为失效的播放启动下载。
-            let options = client.playback_options(credential, track).await?;
+            options = client.playback_options(credential, track).await?;
             anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let mut available_qualities = options
                 .iter()
@@ -509,18 +521,31 @@ async fn prepare_playback_stream(
             let (quality, stream) = prepared.ok_or_else(|| {
                 last_error.unwrap_or_else(|| anyhow::anyhow!("QQ 音乐没有返回当前账号可播放的音质"))
             })?;
-            (quality, stream, available_qualities, options)
+            (quality, stream, available_qualities)
+        };
+        anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
+        let key = stream.source.complete_key().map(str::to_owned);
+        let playback = PreparedPlayback::prepare(stream, resume_at, cancel).await;
+        if let Err(error) = &playback
+            && let Some(key) = key
+            && PreparedPlayback::invalid_audio(error)
+        {
+            audio_cache.invalidate(&key, cancel).await?;
+            if !retried {
+                retried = true;
+                continue;
+            }
         }
-    };
-    Ok((
-        stream,
-        PlaybackLocation {
-            track_mid: track.mid.clone(),
-            quality,
-            options,
-        },
-        available_qualities,
-    ))
+        return Ok((
+            playback?,
+            PlaybackLocation {
+                track_mid: track.mid.clone(),
+                quality,
+                options,
+            },
+            available_qualities,
+        ));
+    }
 }
 
 impl Playback {
@@ -580,7 +605,8 @@ impl Playback {
             .location
             .as_ref()
             .filter(|location| location.track_mid == track.mid)
-            .map(|location| location.options.clone());
+            .map(|location| location.options.clone())
+            .unwrap_or_default();
 
         audio.stop();
         let current_is_same_track = self
@@ -630,38 +656,17 @@ impl Playback {
         let (sender, mut receiver) = mpsc::channel(1);
         let cancel = self.state.load.cancel.clone();
         drop(RUNTIME.spawn(async move {
-            let mut reused_options = reused_options;
-            let mut retried = false;
-            let result = async {
-                loop {
-                    let (stream, location, available_qualities) = prepare_playback_stream(
-                        &audio_cache,
-                        &client,
-                        &credential,
-                        &track,
-                        desired_quality,
-                        reused_options,
-                        &sender,
-                        &cancel,
-                    )
-                    .await?;
-                    anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
-                    let key = stream.source.complete_key().map(str::to_owned);
-                    let playback = PreparedPlayback::prepare(stream, resume_at, &cancel).await;
-                    if let Err(error) = &playback
-                        && let Some(key) = key
-                        && PreparedPlayback::invalid_audio(error)
-                    {
-                        audio_cache.invalidate(&key, &cancel).await?;
-                        if !retried {
-                            retried = true;
-                            reused_options = Some(location.options);
-                            continue;
-                        }
-                    }
-                    break Ok::<_, anyhow::Error>((playback?, location, available_qualities));
-                }
-            }
+            let result = prepare_playback(
+                &audio_cache,
+                &client,
+                &credential,
+                &track,
+                desired_quality,
+                resume_at,
+                reused_options,
+                &sender,
+                &cancel,
+            )
             .await;
             if !cancel.is_cancelled() {
                 let _ = sender.send(PlaybackLoadEvent::Finished(result)).await;
@@ -983,6 +988,58 @@ impl Playback {
         }
     }
 
+    pub(super) fn load_quality_options(&mut self, cx: &mut Context<Self>) {
+        if self.state.load.loading_qualities || self.state.load.track.is_some() {
+            return;
+        }
+        let Some(track) = self.state.track_arc().cloned() else {
+            return;
+        };
+        if !self
+            .state
+            .location
+            .as_ref()
+            .is_some_and(|location| location.track_mid == track.mid && location.options.is_empty())
+        {
+            return;
+        }
+        let (Some(client), Some(credential)) = (
+            self.protocol_client.clone(),
+            self.account.read(cx).credential.clone(),
+        ) else {
+            return;
+        };
+        let generation = self.state.load.generation;
+        self.state.load.loading_qualities = true;
+        cx.notify();
+        let task = RUNTIME.spawn(async move { client.playback_options(&credential, &track).await });
+        cx.spawn(async move |this, cx| {
+            let result = task
+                .await
+                .context("音质查询任务异常退出")
+                .and_then(|result| result);
+            let _ = this.update(cx, |this, cx| {
+                if !this.state.load.is_current(generation) {
+                    return;
+                }
+                this.state.load.loading_qualities = false;
+                match result {
+                    Ok(options) if !options.is_empty() => {
+                        if let Some(location) = &mut this.state.location {
+                            this.state.available_qualities =
+                                options.iter().map(|option| option.quality).collect();
+                            location.options = options;
+                        }
+                    }
+                    Ok(_) => this.notify_error("QQ 音乐没有返回当前账号可播放的音质", cx),
+                    Err(error) => this.notify_error(format!("获取可用音质失败：{error:#}"), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn set_playback_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {
         if !self.state.available_qualities.contains(&quality) {
             return;
@@ -1022,5 +1079,97 @@ impl Playback {
                 .unwrap_or(self.state.position)
         };
         self.start_playback(index, resume_at, Some(quality), autoplay, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_cached_playback() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("lyrune-playback-{}", rand::random::<u64>()));
+        let cache = AudioCache::with_root(root.clone())?;
+        let client = ProtocolClient::new()?;
+        let credential = CredentialSession::new(serde_json::from_value(serde_json::json!({
+            "music_id": 1, "music_key": "", "refresh_token": "", "refresh_key": "", "login_type": 2
+        }))?);
+        // 一旦请求播放地址，凭据检查立即失败，不访问真实服务。
+        credential.revoke();
+        let mut track: Track = serde_json::from_value(serde_json::json!({
+            "mid": "song", "title": "Song", "artists": "", "album": "", "album_mid": "",
+            "duration_seconds": 1, "high_size_bytes": 4170, "lossless_size_bytes": 0,
+            "hi_res_size_bytes": 0, "atmos_stereo_size_bytes": 0,
+            "atmos_surround_size_bytes": 0, "master_size_bytes": 0
+        }))?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/song.mp3", listener.local_addr()?);
+        let server = tokio::spawn(async move {
+            let mut frame = [0u8; 417];
+            frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
+            for body in [vec![0; 4170], frame.repeat(10)] {
+                let (mut socket, _) = listener.accept().await?;
+                let mut reader = BufReader::new(&mut socket);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert!(reader.read_line(&mut request).await? > 0);
+                }
+                assert!(request.starts_with("GET "));
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 4170\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                socket.write_all(&body).await?;
+            }
+            Ok::<_, std::io::Error>(())
+        });
+        let mut source = cache.prepare(&url, &track, Quality::High).await?.source;
+        tokio::task::spawn_blocking(move || source.read_to_end(&mut Vec::new())).await??;
+        let cancel = CancellationToken::new();
+        let (sender, mut events) = mpsc::channel(1);
+        let option = PlaybackOption {
+            quality: Quality::High,
+            url,
+            fallback_urls: vec![],
+            encrypted: false,
+            ekey: None,
+        };
+        let prepare = async |track: &Track, quality, options| {
+            prepare_playback(
+                &cache,
+                &client,
+                &credential,
+                track,
+                quality,
+                Duration::ZERO,
+                options,
+                &sender,
+                &cancel,
+            )
+            .await
+        };
+        // 首次命中的完整文件已损坏，重试应使用已有地址补回文件。
+        drop(prepare(&track, Quality::High, vec![option]).await?);
+        server.await??;
+        let (_, location, available) = prepare(&track, Quality::Master, Vec::new()).await?;
+        assert_eq!(location.quality, Quality::High);
+        assert!(location.options.is_empty());
+        assert_eq!(available, [Quality::High]);
+        assert!(events.try_recv().is_err());
+
+        track.lossless_size_bytes = None;
+        assert!(prepare(&track, Quality::Master, Vec::new()).await.is_err());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(PlaybackLoadEvent::ResolvingOptions)
+        ));
+        std::fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

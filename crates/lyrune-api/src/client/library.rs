@@ -1053,6 +1053,30 @@ mod tests {
     }
 
     #[test]
+    fn test_preferred_quality_from_metadata() {
+        let mut track = parse_track(&json!({
+            "mid": "song",
+            "title": "Song",
+            "file": { "size_flac": 30_000_000, "size_new": [0, 0, 0] }
+        }))
+        .unwrap();
+        // 缺失的 Hi-Res 大小不是零，不能因无损有缓存就提前降级。
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::Master),
+            Some(Quality::HiRes)
+        );
+        track.hi_res_size_bytes = Some(0);
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::Master),
+            Some(Quality::Lossless)
+        );
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::High),
+            Some(Quality::High)
+        );
+    }
+
+    #[test]
     fn maps_advanced_quality_sizes_from_size_new_indices() {
         let track = parse_track(&json!({
             "mid": "advanced-files",

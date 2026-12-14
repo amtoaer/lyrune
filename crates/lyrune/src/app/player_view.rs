@@ -27,6 +27,7 @@ pub(super) struct PlayerInput {
     pub(super) cover: Option<Arc<RenderImage>>,
     pub(super) active_quality: Quality,
     pub(super) available_qualities: Vec<Quality>,
+    pub(super) loading_qualities: bool,
     pub(super) loading: bool,
     pub(super) show_pause: bool,
     pub(super) queue_empty: bool,
@@ -101,6 +102,7 @@ impl PlayerControlsView {
                 cover: None,
                 active_quality: quality,
                 available_qualities: Vec::new(),
+                loading_qualities: false,
                 loading: false,
                 show_pause: false,
                 queue_empty: true,
@@ -239,7 +241,11 @@ impl PlayerControlsView {
                                     .text_xs()
                                     .font_medium()
                                     .text_color(theme.muted_foreground)
-                                    .child("当前歌曲可用音质"),
+                                    .child(if self.input.loading_qualities {
+                                        "正在获取可用音质…"
+                                    } else {
+                                        "当前歌曲可用音质"
+                                    }),
                             )
                             .children(options),
                     )
@@ -901,6 +907,10 @@ impl LyruneView {
             }),
             PlayerAction::ToggleQuality => {
                 self.quality_menu_open = !self.quality_menu_open;
+                if self.quality_menu_open {
+                    self.playback
+                        .update(cx, |playback, cx| playback.load_quality_options(cx));
+                }
                 self.account_menu_open = false;
                 cx.notify();
             }
@@ -955,6 +965,7 @@ impl LyruneView {
                 .copied(),
             active_quality: self.playback.read(cx).state.active_quality,
             available_qualities: self.playback.read(cx).state.available_qualities.clone(),
+            loading_qualities: self.playback.read(cx).state.load.loading_qualities,
             loading: waiting || self.playback.read(cx).state.load.track.is_some(),
             show_pause: if self.playback.read(cx).state.load.track.is_some() {
                 self.playback.read(cx).state.load.autoplay

@@ -512,9 +512,9 @@ impl BrowserView {
             .min_h_0()
             .overflow_y_scroll()
             .lock_scroll_axis()
-            .track_scroll(&self.artist.scroll_handle)
-            .vertical_scrollbar(&self.artist.scroll_handle);
+            .track_scroll(&self.artist.scroll_handle);
         v_flex()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -618,6 +618,7 @@ impl BrowserView {
                     gpui_base::ScrollBounce::new("artist-wheel", &self.artist.scroll_handle, area)
                 }),
             )
+            .vertical_scrollbar(&self.artist.scroll_handle)
             .into_any_element()
     }
 

@@ -311,14 +311,12 @@ impl BrowserView {
                 })),
         ];
 
-        div()
+        let area = div()
             .id("home-page")
-            .flex_1()
-            .min_h_0()
+            .size_full()
             .overflow_y_scroll()
             .lock_scroll_axis()
             .track_scroll(&self.home.scroll_handle)
-            .vertical_scrollbar(&self.home.scroll_handle)
             .child(
                 v_flex()
                     .w_full()
@@ -430,8 +428,17 @@ impl BrowserView {
                                 .child(h_flex().items_start().flex_wrap().gap_4().children(cards)),
                         ),
                     ),
-            )
-            .map(|area| gpui_base::ScrollBounce::new("home-wheel", &self.home.scroll_handle, area))
+            );
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(gpui_base::ScrollBounce::new(
+                "home-wheel",
+                &self.home.scroll_handle,
+                area,
+            ))
+            .vertical_scrollbar(&self.home.scroll_handle)
             .into_any_element()
     }
 }

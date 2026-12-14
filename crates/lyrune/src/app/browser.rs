@@ -829,6 +829,8 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(home.offset().y, -px(60.));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(cx.debug_bounds("scrollbar-overlay"), Some(home.bounds()));
         cx.update(|window, cx| browser.update(cx, |browser, cx| browser.show_settings(window, cx)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let lyrics = cx.debug_bounds("歌词").unwrap();
@@ -872,7 +874,7 @@ mod tests {
     fn test_chart_navigation_and_periods(cx: &mut TestAppContext) {
         use std::sync::Arc;
 
-        use gpui::{Modifiers, size};
+        use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, size};
         use lyrune_api::{Chart, ChartGroup};
 
         use crate::app::navigation::{PlaylistCachePolicy, lock_resource};
@@ -914,14 +916,24 @@ mod tests {
             resources
         });
         cx.update(|window, cx| browser.update(cx, |browser, cx| browser.show_charts(window, cx)));
-        for width in [850., 1440.] {
-            cx.simulate_resize(size(px(width), px(1500.)));
+        for (width, height) in [(850., 600.), (1440., 1500.)] {
+            cx.simulate_resize(size(px(width), px(height)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
             let first = cx.debug_bounds("chart-62").unwrap();
             let second = cx.debug_bounds("chart-26").unwrap();
             let third = cx.debug_bounds("chart-27").unwrap();
             if width < 900. {
                 assert!(second.top() >= first.bottom());
+                let charts =
+                    browser.read_with(cx, |browser, _| browser.charts.scroll_handle.clone());
+                cx.simulate_event(ScrollEvent {
+                    position: charts.bounds().center(),
+                    delta: ScrollDelta::Pixels(point(px(0.), -px(60.))),
+                    ..Default::default()
+                });
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                assert_eq!(charts.offset().y, -px(60.));
+                assert_eq!(cx.debug_bounds("scrollbar-overlay"), Some(charts.bounds()));
             } else {
                 assert_eq!(first.top(), second.top());
                 assert_eq!(first.left(), third.left());
@@ -1097,8 +1109,9 @@ mod tests {
                     "{selected}, pass {pass}: item {item:?}, viewport {viewport:?}"
                 );
             }
+            let viewport = cx.debug_bounds("chart-weeks").unwrap();
+            assert_eq!(cx.debug_bounds("scrollbar-overlay"), Some(viewport));
             if pass == 0 {
-                let viewport = cx.debug_bounds("chart-weeks").unwrap();
                 cx.simulate_event(ScrollEvent {
                     position: viewport.center(),
                     delta: ScrollDelta::Pixels(point(px(0.), px(2000.))),
@@ -1212,6 +1225,8 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let scrolled_top = cx.debug_bounds("track-row-2").unwrap().top();
         assert!(scrolled_top < row.top());
+        let viewport = browser.read_with(cx, |browser, _| browser.artist.scroll_handle.bounds());
+        assert_eq!(cx.debug_bounds("scrollbar-overlay"), Some(viewport));
         cx.update(|window, cx| {
             browser.update(cx, |browser, cx| {
                 browser.open_search_artist(

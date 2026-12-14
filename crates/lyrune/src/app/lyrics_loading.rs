@@ -113,7 +113,7 @@ impl LyricsCache {
         &mut self,
         client: ProtocolClient,
         credential: CredentialSession,
-        track: Track,
+        track: Arc<Track>,
         current_is_same_track: bool,
         playback: WeakEntity<Playback>,
         cx: &mut Context<Self>,

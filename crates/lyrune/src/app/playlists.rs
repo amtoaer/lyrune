@@ -626,13 +626,13 @@ impl BrowserView {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.liked_state_loading.remove(&mid);
-                if this.account.read(cx).id().is_none_or(|id| id != account_id) {
+                if this.account.read(cx).id() != Some(account_id) {
                     return;
                 }
+                this.liked_state_loading.remove(&mid);
                 match result {
                     Ok(liked) => {
-                        this.liked_tracks.insert(mid.clone(), liked);
+                        this.liked_tracks.entry(mid).or_insert(liked);
                     }
                     Err(error) => {
                         if this

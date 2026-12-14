@@ -491,6 +491,15 @@ impl LyruneView {
             #[cfg(target_os = "linux")]
             PlaybackEvent::Stopped => self.progress.update(cx, |view, cx| view.stop(cx)),
             PlaybackEvent::CloseQualityMenu => self.quality_menu_open = false,
+            PlaybackEvent::QualityOptionsLoaded(result) => {
+                if !self.quality_menu_open {
+                    return;
+                }
+                if let Err(message) = result {
+                    self.quality_menu_open = false;
+                    self.notify_error(message.clone(), cx);
+                }
+            }
             #[cfg(target_os = "linux")]
             PlaybackEvent::VolumeChanged(volume) => self
                 .player_controls

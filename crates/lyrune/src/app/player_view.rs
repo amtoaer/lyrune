@@ -17,6 +17,7 @@ use lyrune_api::{Quality, SearchAlbum, SearchArtist, Track};
 use super::progress_view::{PlaybackProgressView, ProgressInput};
 use super::{LyruneView, PLAYER_BAR_HEIGHT};
 use crate::design::ColorTheme;
+use crate::http::CachedImageFile;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::format_duration;
 use crate::settings::RepeatMode;
@@ -48,11 +49,13 @@ pub(super) enum PlayerAction {
     Shuffle,
     Previous,
     TogglePlayback,
+    PrefetchNextTrack,
     Next,
     Repeat,
     ToggleMute,
     QueueTrack(String),
     Quality(Quality),
+    PrefetchQuality,
     ToggleQuality,
     Volume { value: f32, persist: bool },
 }
@@ -173,7 +176,10 @@ impl PlayerControlsView {
     fn render_quality_selector(&mut self, has_track: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let active_quality = self.input.active_quality;
-        let active_label = active_quality.badge_label();
+        let disabled =
+            !has_track || self.input.loading || self.input.available_qualities.is_empty();
+        let pending = self.input.quality_menu_open && self.input.loading_qualities;
+        let show_menu = self.input.quality_menu_open && !self.input.loading_qualities;
         let options = self
             .input
             .available_qualities
@@ -190,14 +196,24 @@ impl PlayerControlsView {
                     .on_click(
                         cx.listener(move |_, _, _, cx| cx.emit(PlayerAction::Quality(quality))),
                     )
-            })
-            .collect::<Vec<_>>();
+            });
 
         div()
+            .id("quality-hover")
             .relative()
+            .on_hover(cx.listener(move |this, hovered, _, cx| {
+                if *hovered && !disabled && !this.input.quality_menu_open {
+                    cx.emit(PlayerAction::PrefetchQuality);
+                }
+            }))
             .child(
                 Button::new("quality-selector")
-                    .label(active_label)
+                    .debug_selector(|| "quality-selector".to_owned())
+                    .label(if pending {
+                        "查询中…"
+                    } else {
+                        active_quality.badge_label()
+                    })
                     .outline()
                     .w(px(92.))
                     .h(px(34.))
@@ -211,17 +227,14 @@ impl PlayerControlsView {
                             .border_color(theme.input)
                             .text_color(theme.button_foreground)
                     })
-                    .disabled(
-                        !has_track
-                            || self.input.loading
-                            || self.input.available_qualities.is_empty(),
-                    )
+                    .disabled(disabled)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PlayerAction::ToggleQuality))),
             )
-            .when(self.input.quality_menu_open, |this| {
+            .when(show_menu, |this| {
                 this.child(
                     deferred(
                         v_flex()
+                            .debug_selector(|| "quality-menu".to_owned())
                             .absolute()
                             .bottom(px(42.))
                             .right_0()
@@ -241,11 +254,7 @@ impl PlayerControlsView {
                                     .text_xs()
                                     .font_medium()
                                     .text_color(theme.muted_foreground)
-                                    .child(if self.input.loading_qualities {
-                                        "正在获取可用音质…"
-                                    } else {
-                                        "当前歌曲可用音质"
-                                    }),
+                                    .child("当前歌曲可用音质"),
                             )
                             .children(options),
                     )
@@ -719,22 +728,32 @@ impl Render for PlayerControlsView {
                                     })),
                             )
                             .child(
-                                Button::new("next")
-                                    .ghost()
-                                    .rounded(px(999.))
-                                    .size(px(44.))
-                                    .p_0()
-                                    .tooltip("下一首")
-                                    .disabled(self.track.is_none())
-                                    .child(div().w(px(28.)).flex().justify_center().child(
-                                        media_icon(
-                                            MediaIcon::SkipForward,
-                                            icon_foreground,
-                                            px(20.),
-                                        ),
-                                    ))
-                                    .on_click(
-                                        cx.listener(|_, _, _, cx| cx.emit(PlayerAction::Next)),
+                                div()
+                                    .id("next-hover")
+                                    .on_hover(cx.listener(|this, hovered, _, cx| {
+                                        if *hovered && this.track.is_some() {
+                                            cx.emit(PlayerAction::PrefetchNextTrack);
+                                        }
+                                    }))
+                                    .child(
+                                        Button::new("next")
+                                            .debug_selector(|| "next".to_owned())
+                                            .ghost()
+                                            .rounded(px(999.))
+                                            .size(px(44.))
+                                            .p_0()
+                                            .tooltip("下一首")
+                                            .disabled(self.track.is_none())
+                                            .child(div().w(px(28.)).flex().justify_center().child(
+                                                media_icon(
+                                                    MediaIcon::SkipForward,
+                                                    icon_foreground,
+                                                    px(20.),
+                                                ),
+                                            ))
+                                            .on_click(cx.listener(|_, _, _, cx| {
+                                                cx.emit(PlayerAction::Next)
+                                            })),
                                     ),
                             )
                             .child(
@@ -864,6 +883,40 @@ impl LyruneView {
             PlayerAction::TogglePlayback => self
                 .playback
                 .update(cx, |playback, cx| playback.toggle_playback(cx)),
+            PlayerAction::PrefetchNextTrack => {
+                let state = &self.playback.read(cx).state;
+                let (Some(queue), Some(next)) = (&state.queue, state.next_track(false)) else {
+                    return;
+                };
+                let track = queue.tracks[next].clone();
+                if state
+                    .track()
+                    .is_some_and(|current| current.mid == track.mid)
+                {
+                    return;
+                }
+                if let Some(url) = &track.cover_url {
+                    cx.fetch_asset::<CachedImageFile>(url);
+                }
+                self.browser.update(cx, |browser, cx| {
+                    browser.ensure_track_like_state(track.mid.clone(), cx)
+                });
+                if let (Some(client), Some(credential)) = (
+                    self.protocol_client.clone(),
+                    self.account.read(cx).credential.clone(),
+                ) {
+                    self.lyrics.update(cx, |lyrics, cx| {
+                        lyrics.ensure_track_lyrics(
+                            client,
+                            credential,
+                            track,
+                            false,
+                            self.playback.downgrade(),
+                            cx,
+                        )
+                    });
+                }
+            }
             PlayerAction::Next => self
                 .playback
                 .update(cx, |playback, cx| playback.play_next(false, cx)),
@@ -905,6 +958,9 @@ impl LyruneView {
             PlayerAction::Quality(quality) => self.playback.update(cx, |playback, cx| {
                 playback.set_playback_quality(*quality, cx)
             }),
+            PlayerAction::PrefetchQuality => self
+                .playback
+                .update(cx, |playback, cx| playback.load_quality_options(cx)),
             PlayerAction::ToggleQuality => {
                 self.quality_menu_open = !self.quality_menu_open;
                 if self.quality_menu_open {
@@ -1188,6 +1244,63 @@ mod tests {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("like-current-track").is_some());
+    }
+
+    #[gpui::test]
+    fn test_player_prefetch(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let progress = cx.new(|cx| PlaybackProgressView::new(None, font(".SystemUIFont"), cx));
+        let controls = cx.new(|cx| {
+            let mut view = PlayerControlsView::new(0.5, ColorTheme::default(), Quality::High, cx);
+            view.track = Some(std::sync::Arc::new(
+                serde_json::from_value(serde_json::json!({
+                    "mid": "song", "title": "歌曲", "artists": "歌手", "album": "专辑",
+                    "album_mid": "", "duration_seconds": 180
+                }))
+                .unwrap(),
+            ));
+            view.input.available_qualities = vec![Quality::High];
+            view
+        });
+        let hovers = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let received = hovers.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&controls, move |view, action, cx| match action {
+                super::PlayerAction::PrefetchNextTrack => received.borrow_mut().push("next"),
+                super::PlayerAction::PrefetchQuality => {
+                    received.borrow_mut().push("quality");
+                    view.update(cx, |view, _| view.input.loading_qualities = true);
+                }
+                super::PlayerAction::ToggleQuality => view.update(cx, |view, cx| {
+                    view.input.quality_menu_open = true;
+                    cx.notify();
+                }),
+                _ => {}
+            })
+        });
+        let (_, cx) = cx.add_window_view(|_, _| TestPlayerBar {
+            progress,
+            controls: controls.clone(),
+            next_input: None,
+        });
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(800.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let next = cx.debug_bounds("next").unwrap();
+        cx.simulate_mouse_move(next.center(), None, Default::default());
+        let button = cx.debug_bounds("quality-selector").unwrap();
+        cx.simulate_mouse_move(button.center(), None, Default::default());
+        assert_eq!(*hovers.borrow(), ["next", "quality"]);
+        assert!(cx.debug_bounds("quality-menu").is_none());
+        cx.simulate_click(button.center(), Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("quality-menu").is_none());
+        controls.update(cx, |view, cx| {
+            view.input.loading_qualities = false;
+            view.input.available_qualities.push(Quality::Lossless);
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("quality-menu").is_some());
     }
 
     #[gpui::test]

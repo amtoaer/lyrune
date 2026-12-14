@@ -62,6 +62,7 @@ pub(super) enum PlaybackEvent {
     Stopped,
     PlayBrowsedTrack,
     CloseQualityMenu,
+    QualityOptionsLoaded(Result<(), String>),
     #[cfg(target_os = "linux")]
     VolumeChanged(f32),
     PlaylistLoaded(SharedPlaylistResource),
@@ -618,7 +619,7 @@ impl Playback {
             lyrics.ensure_track_lyrics(
                 client.clone(),
                 credential.clone(),
-                track.as_ref().clone(),
+                track.clone(),
                 current_is_same_track,
                 playback,
                 cx,
@@ -1011,7 +1012,6 @@ impl Playback {
         };
         let generation = self.state.load.generation;
         self.state.load.loading_qualities = true;
-        cx.notify();
         let task = RUNTIME.spawn(async move { client.playback_options(&credential, &track).await });
         cx.spawn(async move |this, cx| {
             let result = task
@@ -1023,18 +1023,20 @@ impl Playback {
                     return;
                 }
                 this.state.load.loading_qualities = false;
-                match result {
+                let Some(location) = &mut this.state.location else {
+                    return;
+                };
+                let result = match result {
                     Ok(options) if !options.is_empty() => {
-                        if let Some(location) = &mut this.state.location {
-                            this.state.available_qualities =
-                                options.iter().map(|option| option.quality).collect();
-                            location.options = options;
-                        }
+                        this.state.available_qualities =
+                            options.iter().map(|option| option.quality).collect();
+                        location.options = options;
+                        Ok(())
                     }
-                    Ok(_) => this.notify_error("QQ 音乐没有返回当前账号可播放的音质", cx),
-                    Err(error) => this.notify_error(format!("获取可用音质失败：{error:#}"), cx),
-                }
-                cx.notify();
+                    Ok(_) => Err("QQ 音乐没有返回当前账号可播放的音质".to_owned()),
+                    Err(error) => Err(format!("获取可用音质失败：{error:#}")),
+                };
+                cx.emit(PlaybackEvent::QualityOptionsLoaded(result));
             });
         })
         .detach();

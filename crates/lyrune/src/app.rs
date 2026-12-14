@@ -444,6 +444,35 @@ impl LyruneView {
             .update(cx, |view, cx| view.attach_window(window, cx));
     }
 
+    fn release_track_presentation(
+        &mut self,
+        generation: u64,
+        position: Duration,
+        duration: Duration,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let still_pending = self
+            .playback
+            .read(cx)
+            .state
+            .load
+            .pending_presentation()
+            .is_some_and(|(current, _)| current == generation);
+
+        if !still_pending {
+            return false;
+        }
+
+        self.progress
+            .update(cx, |view, cx| view.start_track(position, duration, cx));
+
+        self.playback.update(cx, |playback, _| {
+            playback.state.load.present(generation);
+        });
+
+        true
+    }
+
     fn handle_playback_event(&mut self, event: &PlaybackEvent, cx: &mut Context<Self>) {
         match event {
             PlaybackEvent::TrackStarted {
@@ -469,18 +498,17 @@ impl LyruneView {
                     .as_ref()
                     .is_some_and(|track| track.mid == *mid);
                 if !visible || already_displayed {
-                    self.progress
-                        .update(cx, |view, cx| view.start_track(*position, *duration, cx));
-                    self.playback
-                        .update(cx, |playback, _| playback.state.load.present(pending));
+                    self.release_track_presentation(pending, *position, *duration, cx);
                 } else {
+                    let position = *position;
+                    let duration = *duration;
                     cx.spawn(async move |this, cx| {
                         let executor = cx.background_executor();
                         executor
                             .timer(deadline.saturating_duration_since(executor.now()))
                             .await;
                         let _ = this.update(cx, |this, cx| {
-                            if this.playback.read(cx).state.load.is_current(pending) {
+                            if this.release_track_presentation(pending, position, duration, cx) {
                                 cx.notify();
                             }
                         });

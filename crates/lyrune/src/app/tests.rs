@@ -881,6 +881,12 @@ fn prefers_qrc_word_timing_and_preserves_lyric_parentheses() {
     assert_eq!(lyrics.active_index(Duration::from_secs(2)), Some(1));
 }
 
+fn home() -> NavigationPage {
+    NavigationPage::Home {
+        scroll_offset: px(0.),
+    }
+}
+
 fn playlist(diss_id: u64) -> NavigationPage {
     playlist_at_scroll_row(diss_id, 0)
 }
@@ -963,7 +969,7 @@ fn test_page_resource_lifetime() {
 fn new_navigation_after_back_clears_the_forward_branch() {
     let first = playlist(1);
     let second = playlist(2);
-    let home = NavigationPage::Home;
+    let home = home();
     let mut history = NavigationHistory::default();
 
     history.record(Some(first.clone()), &home);
@@ -1009,7 +1015,7 @@ fn new_navigation_can_claim_a_forward_resource_before_clearing_it() {
         scroll_position: PlaylistScrollPosition::top(),
         resource: Some(claimed),
     };
-    history.record(Some(NavigationPage::Home), &target);
+    history.record(Some(home()), &target);
 
     assert!(history.forward.is_empty());
     assert!(weak.upgrade().is_some());
@@ -1018,7 +1024,7 @@ fn new_navigation_can_claim_a_forward_resource_before_clearing_it() {
 #[test]
 fn navigation_history_keeps_at_most_ten_pages_including_the_current_page() {
     let mut history = NavigationHistory::default();
-    let mut current = NavigationPage::Home;
+    let mut current = home();
     for diss_id in 1..=DEFAULT_NAVIGATION_HISTORY_LIMIT as u64 + 2 {
         let target = playlist(diss_id);
         history.record(Some(current), &target);
@@ -1032,7 +1038,7 @@ fn navigation_history_keeps_at_most_ten_pages_including_the_current_page() {
 #[test]
 fn shrinking_navigation_history_limit_evicts_the_oldest_pages_immediately() {
     let mut history = NavigationHistory::new(4);
-    let mut current = NavigationPage::Home;
+    let mut current = home();
     for diss_id in 1..=3 {
         let target = playlist(diss_id);
         history.record(Some(current), &target);
@@ -1073,9 +1079,9 @@ fn playlist_history_keeps_its_exact_scroll_position() {
     let playlist = playlist_at_scroll_position(1, 37, px(-18.));
     let mut history = NavigationHistory::default();
 
-    history.record(Some(playlist), &NavigationPage::Home);
+    history.record(Some(playlist), &home());
     let restored = history
-        .go_back(Some(NavigationPage::Home))
+        .go_back(Some(home()))
         .expect("playlist history entry");
 
     let NavigationPage::Playlist {

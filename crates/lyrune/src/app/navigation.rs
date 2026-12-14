@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-use gpui::{App, Context, Pixels, Window, px};
+use gpui::{App, AppContext as _, Context, Entity, Pixels, Window, px};
 use gpui_component::IndexPath;
 use hashbrown::HashMap;
 use lyrune_api::{
@@ -15,9 +15,10 @@ use crate::icons::MediaIcon;
 use crate::settings::DEFAULT_NAVIGATION_HISTORY_LIMIT;
 
 use super::browser::BrowserView;
+use super::settings::{SettingsAction, SettingsPage, SettingsTab};
 use super::{LIBRARY_CACHE_TTL, SEARCH_PAGE_SIZE, unix_timestamp_secs};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) enum MainContent {
     Home,
     Charts,
@@ -25,7 +26,7 @@ pub(super) enum MainContent {
     Artist,
     ArtistAlbums,
     Playlist,
-    Settings,
+    Settings(Entity<SettingsPage>),
 }
 
 #[derive(Clone, Copy)]
@@ -459,11 +460,16 @@ pub(super) fn resolved_playlist_scroll_row(
 
 #[derive(Clone)]
 pub(super) enum NavigationPage {
-    Home,
+    Home {
+        scroll_offset: Pixels,
+    },
     Charts {
         scroll_offset: Pixels,
     },
-    Settings,
+    Settings {
+        tab: SettingsTab,
+        scroll_offset: Pixels,
+    },
     Search {
         query: String,
         category: SearchCategory,
@@ -473,6 +479,7 @@ pub(super) enum NavigationPage {
     },
     Artist {
         artist: SearchArtist,
+        scroll_offset: Pixels,
         resource: Option<SharedArtistResource>,
     },
     ArtistAlbums {
@@ -491,9 +498,9 @@ pub(super) enum NavigationPage {
 impl NavigationPage {
     pub(super) fn same_destination(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Home, Self::Home) => true,
-            (Self::Charts { .. }, Self::Charts { .. }) => true,
-            (Self::Settings, Self::Settings) => true,
+            (Self::Home { .. }, Self::Home { .. })
+            | (Self::Charts { .. }, Self::Charts { .. })
+            | (Self::Settings { .. }, Self::Settings { .. }) => true,
             (Self::Search { query, .. }, Self::Search { query: other, .. }) => query == other,
             (Self::Artist { artist, .. }, Self::Artist { artist: other, .. })
             | (Self::ArtistAlbums { artist, .. }, Self::ArtistAlbums { artist: other, .. }) => {
@@ -641,11 +648,19 @@ impl BrowserView {
 
     pub(super) fn current_navigation_page(&self, cx: &App) -> Option<NavigationPage> {
         match self.main_content {
-            MainContent::Home => Some(NavigationPage::Home),
+            MainContent::Home => Some(NavigationPage::Home {
+                scroll_offset: self.home.scroll_handle.offset().y,
+            }),
             MainContent::Charts => Some(NavigationPage::Charts {
                 scroll_offset: self.charts.scroll_handle.offset().y,
             }),
-            MainContent::Settings => Some(NavigationPage::Settings),
+            MainContent::Settings(ref page) => {
+                let page = page.read(cx);
+                Some(NavigationPage::Settings {
+                    tab: page.tab,
+                    scroll_offset: page.settings_scroll_handle.offset().y,
+                })
+            }
             MainContent::Search => Some(NavigationPage::Search {
                 query: self.search.query.clone(),
                 category: self.search.category,
@@ -659,6 +674,7 @@ impl BrowserView {
                     .clone()
                     .map(|artist| NavigationPage::Artist {
                         artist,
+                        scroll_offset: self.artist.scroll_handle.offset().y,
                         resource: self.artist.resource.clone(),
                     })
             }
@@ -726,8 +742,11 @@ impl BrowserView {
                 self.load_charts(false, cx);
                 cx.notify();
             }
-            NavigationPage::Home => {
+            NavigationPage::Home { scroll_offset } => {
                 self.main_content = MainContent::Home;
+                self.home
+                    .scroll_handle
+                    .set_offset(gpui::point(px(0.), scroll_offset));
                 self.search.resource = None;
                 self.artist.resource = None;
                 self.playlist.resource = None;
@@ -739,8 +758,22 @@ impl BrowserView {
                 }
                 cx.notify();
             }
-            NavigationPage::Settings => {
-                self.main_content = MainContent::Settings;
+            NavigationPage::Settings { tab, scroll_offset } => {
+                let page = cx.new(|cx| {
+                    SettingsPage::new(
+                        self.preferences.clone(),
+                        self.update_check_in_progress.clone(),
+                        tab,
+                        scroll_offset,
+                        window,
+                        cx,
+                    )
+                });
+                cx.subscribe(&page, |_, _, action: &SettingsAction, cx| {
+                    cx.emit(action.clone())
+                })
+                .detach();
+                self.main_content = MainContent::Settings(page);
                 self.search.resource = None;
                 self.artist.resource = None;
                 self.playlist.resource = None;
@@ -778,7 +811,14 @@ impl BrowserView {
                 self.search.pending_results_sync = true;
                 self.start_search(resource, query, cx);
             }
-            NavigationPage::Artist { artist, resource } => {
+            NavigationPage::Artist {
+                artist,
+                scroll_offset,
+                resource,
+            } => {
+                self.artist
+                    .scroll_handle
+                    .set_offset(gpui::point(px(0.), scroll_offset));
                 self.playlist_list.update(cx, |list, cx| {
                     list.set_selected_index(None, window, cx);
                 });
@@ -856,14 +896,19 @@ impl BrowserView {
     }
 
     pub(super) fn show_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = NavigationPage::Home;
+        let target = NavigationPage::Home {
+            scroll_offset: px(0.),
+        };
         let current = self.current_navigation_page(cx);
         self.record_navigation(current, &target, window, cx);
         self.apply_navigation_page(target, window, cx);
     }
 
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = NavigationPage::Settings;
+        let target = NavigationPage::Settings {
+            tab: SettingsTab::Appearance,
+            scroll_offset: px(0.),
+        };
         let current = self.current_navigation_page(cx);
         self.record_navigation(current, &target, window, cx);
         cx.emit(super::browser::BrowserEvent::CloseAccountMenu);

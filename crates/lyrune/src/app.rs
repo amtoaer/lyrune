@@ -51,7 +51,7 @@ use self::{
     player_view::{PlayerAction, PlayerControlsView, player_cover_size},
     preferences::Preferences,
     progress_view::{EDGE_TIME_LABEL_OFFSET, PlaybackProgressView, SeekTo},
-    settings::{SettingsAction, SettingsPage},
+    settings::SettingsAction,
 };
 use crate::cache::{AudioCache, audio_cache_limit_bytes};
 use crate::design::AppFonts;
@@ -156,7 +156,6 @@ pub struct LyruneView {
     account_menu_open: bool,
     browser: Entity<BrowserView>,
 
-    settings_page: Entity<SettingsPage>,
     progress: Entity<PlaybackProgressView>,
     player_controls: Entity<PlayerControlsView>,
     image_cache: Entity<CachedImageCache>,
@@ -173,7 +172,7 @@ pub struct LyruneView {
     lyrics: Entity<LyricsCache>,
     lyrics_view: Entity<LyricsView>,
     preferences: Entity<Preferences>,
-    update_check_in_progress: bool,
+    update_check_in_progress: Entity<bool>,
 
     window_handle: AnyWindowHandle,
     window_focus: FocusHandle,
@@ -242,7 +241,7 @@ impl LyruneView {
         });
         let image_cache = CachedImageCache::new(settings.image_cache_capacity, cx);
         let preferences = cx.new(|cx| Preferences::new(settings, fonts, cx));
-        let settings_page = cx.new(|cx| SettingsPage::new(preferences.clone(), window, cx));
+        let update_check_in_progress = cx.new(|_| false);
         let lyrics = cx.new(|_| LyricsCache::new(lyric_disk_cache));
         let playlist_page_requests = SingleFlight::default();
         let playback = cx.new(|cx| {
@@ -262,7 +261,7 @@ impl LyruneView {
                 account.clone(),
                 preferences.clone(),
                 playback.clone(),
-                settings_page.clone(),
+                update_check_in_progress.clone(),
                 cx,
             )
         });
@@ -314,7 +313,6 @@ impl LyruneView {
             account,
             account_menu_open: false,
             browser,
-            settings_page,
             progress,
             player_controls,
             image_cache,
@@ -329,7 +327,7 @@ impl LyruneView {
             lyrics,
             lyrics_view,
             preferences,
-            update_check_in_progress: false,
+            update_check_in_progress,
             window_handle: window.window_handle(),
             window_focus: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -372,8 +370,6 @@ impl LyruneView {
         self.lyrics_view
             .update(cx, |view, cx| view.attach_window(cx));
         window.set_inactive_frame_interval(self.inactive_window_frame_interval(cx));
-        self.settings_page
-            .update(cx, |page, cx| page.attach_window(window, cx));
         self.window_focus.focus(window, cx);
         self._window_subscriptions = vec![
             cx.on_focus_lost(window, |this, window, cx| {
@@ -433,7 +429,7 @@ impl LyruneView {
                 },
             ),
             cx.subscribe_in(
-                &self.settings_page,
+                &self.browser,
                 window,
                 |this, _, action: &SettingsAction, window, cx| {
                     this.handle_settings_action(action, window, cx)
@@ -553,7 +549,7 @@ impl LyruneView {
             if this
                 .read_with(cx, |this, cx| {
                     this.preferences.read(cx).settings.check_updates_on_startup
-                        && !this.update_check_in_progress
+                        && !*this.update_check_in_progress.read(cx)
                 })
                 .unwrap_or(false)
             {
@@ -565,14 +561,10 @@ impl LyruneView {
     }
 
     fn check_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.update_check_in_progress {
+        if *self.update_check_in_progress.read(cx) {
             return;
         }
-        self.update_check_in_progress = true;
-        self.settings_page.update(cx, |page, cx| {
-            page.update_check_in_progress = true;
-            cx.notify();
-        });
+        self.update_check_in_progress.write(cx, true);
         let task = RUNTIME.spawn(crate::update::check());
         cx.spawn(async move |this, cx| {
             let result = task
@@ -580,11 +572,7 @@ impl LyruneView {
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result);
             this.update(cx, |this, cx| {
-                this.update_check_in_progress = false;
-                this.settings_page.update(cx, |page, cx| {
-                    page.update_check_in_progress = false;
-                    cx.notify();
-                });
+                this.update_check_in_progress.write(cx, false);
                 match result {
                     Ok(Some(update)) => this.notify_update(update, cx),
                     Ok(None) if manual => this.notify_success("当前已是最新版本", cx),

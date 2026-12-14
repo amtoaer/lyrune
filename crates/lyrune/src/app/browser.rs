@@ -29,7 +29,7 @@ use super::{
     playlists::{PlaylistPageKey, PlaylistPageState},
     preferences::Preferences,
     search::SearchPageState,
-    settings::SettingsPage,
+    settings::SettingsAction,
 };
 use crate::{
     library::{PlaylistListDelegate, SearchCardGridDelegate, TrackTableDelegate, TrackTableEvent},
@@ -71,7 +71,7 @@ pub(super) struct BrowserView {
     pub(super) preferences: Entity<Preferences>,
     pub(super) playback: Entity<Playback>,
     pub(super) protocol_client: Option<ProtocolClient>,
-    settings_page: Entity<SettingsPage>,
+    pub(super) update_check_in_progress: Entity<bool>,
     navigation_view: Entity<NavigationView>,
     sidebar_view: Entity<SidebarView>,
     content_width: Pixels,
@@ -84,6 +84,7 @@ pub(super) struct BrowserView {
 }
 
 impl EventEmitter<BrowserEvent> for BrowserView {}
+impl EventEmitter<SettingsAction> for BrowserView {}
 
 impl BrowserView {
     pub(super) fn new(
@@ -91,7 +92,7 @@ impl BrowserView {
         account: Entity<Account>,
         preferences: Entity<Preferences>,
         playback: Entity<Playback>,
-        settings_page: Entity<SettingsPage>,
+        update_check_in_progress: Entity<bool>,
         cx: &mut Context<Self>,
     ) -> Self {
         let history_limit = preferences.read(cx).settings.navigation_history_limit;
@@ -267,7 +268,7 @@ impl BrowserView {
             preferences,
             playback,
             protocol_client,
-            settings_page,
+            update_check_in_progress,
             navigation_view,
             sidebar_view,
             content_width: px(0.),
@@ -307,6 +308,9 @@ impl BrowserView {
     pub(super) fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_input
             .update(cx, |input, cx| input.attach_window(window, cx));
+        if let MainContent::Settings(page) = &self.main_content {
+            page.update(cx, |page, cx| page.attach_window(window, cx));
+        }
         self.window_handle = window.window_handle();
         self._window_subscriptions = vec![
             cx.subscribe_in(
@@ -492,8 +496,7 @@ impl Render for BrowserView {
             MainContent::Playlist => {
                 self.render_playlist_content(compact, narrow, scale_factor, cx)
             }
-            MainContent::Settings => self
-                .settings_page
+            MainContent::Settings(ref page) => page
                 .clone()
                 .cached(StyleRefinement::default().flex_1().w_full().min_h_0())
                 .into_any_element(),
@@ -527,7 +530,6 @@ mod tests {
         lyrics_loading::LyricsCache,
         playback::{Playback, PlaybackState},
         preferences::Preferences,
-        settings::SettingsPage,
     };
     use crate::design::{AppFonts, ColorTheme};
     use crate::settings::AppSettings;
@@ -586,8 +588,17 @@ mod tests {
                 SingleFlight::default(),
             )
         });
-        let settings = cx.new(|cx| SettingsPage::new(preferences.clone(), window, cx));
-        cx.new(|cx| BrowserView::new(window, account, preferences, playback, settings, cx))
+        let update_check_in_progress = cx.new(|_| false);
+        cx.new(|cx| {
+            BrowserView::new(
+                window,
+                account,
+                preferences,
+                playback,
+                update_check_in_progress,
+                cx,
+            )
+        })
     }
 
     #[gpui::test]
@@ -655,7 +666,7 @@ mod tests {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         browser.read_with(cx, |browser, _| {
-            assert!(browser.main_content == MainContent::Settings);
+            assert!(matches!(browser.main_content, MainContent::Settings(_)));
             assert_eq!(browser.navigation_history.back.len(), history);
         });
 
@@ -762,10 +773,7 @@ mod tests {
             hidden: false,
         });
         let browser = host.read_with(cx, |host, _| host.browser.clone());
-        for (entry, expected) in [
-            (HomeEntry::Button, MainContent::Settings),
-            (HomeEntry::Logo, MainContent::Home),
-        ] {
+        for entry in [HomeEntry::Button, HomeEntry::Logo] {
             browser.update(cx, |browser, cx| {
                 browser.preferences.update(cx, |preferences, cx| {
                     preferences.settings.home_entry = entry;
@@ -781,8 +789,83 @@ mod tests {
                 .expect("sidebar logo is rendered");
             cx.simulate_click(logo.center(), gpui::Modifiers::none());
             cx.run_until_parked();
-            assert!(browser.read_with(cx, |browser, _| browser.main_content == expected));
+            assert!(browser.read_with(cx, |browser, _| match entry {
+                HomeEntry::Button => matches!(browser.main_content, MainContent::Settings(_)),
+                HomeEntry::Logo => browser.main_content == MainContent::Home,
+            }));
         }
+    }
+
+    #[gpui::test]
+    fn test_home_and_settings_history(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, size};
+
+        use crate::app::settings::SettingsTab;
+
+        let settings_page = |browser: &BrowserView| {
+            let MainContent::Settings(page) = &browser.main_content else {
+                panic!("expected settings page");
+            };
+            page.clone()
+        };
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        cx.simulate_resize(size(px(850.), px(420.)));
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let home = browser.update(cx, |browser, cx| {
+            browser.home.loaded = true;
+            cx.notify();
+            browser.home.scroll_handle.clone()
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_event(ScrollEvent {
+            position: home.bounds().center(),
+            delta: ScrollDelta::Pixels(point(px(0.), -px(60.))),
+            ..Default::default()
+        });
+        assert_eq!(home.offset().y, -px(60.));
+        cx.update(|window, cx| browser.update(cx, |browser, cx| browser.show_settings(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let lyrics = cx.debug_bounds("歌词").unwrap();
+        cx.simulate_click(lyrics.center(), Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let first = browser.read_with(cx, |browser, cx| {
+            let page = settings_page(browser);
+            let scroll = &page.read(cx).settings_scroll_handle;
+            scroll.set_offset(point(px(0.), -px(80.)));
+            page.entity_id()
+        });
+        cx.update(|window, cx| {
+            browser.update(cx, |browser, cx| {
+                browser.show_home(window, cx);
+                assert_eq!(home.offset().y, px(0.));
+                browser.show_settings(window, cx);
+                let page = settings_page(browser);
+                assert_ne!(page.entity_id(), first);
+                assert!(page.read(cx).tab == SettingsTab::Appearance);
+                assert_eq!(page.read(cx).settings_scroll_handle.offset().y, px(0.));
+                browser.navigate_back(window, cx);
+                browser.navigate_back(window, cx);
+                browser.navigate_back(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(home.offset().y, -px(60.));
+        cx.update(|window, cx| {
+            browser.update(cx, |browser, cx| browser.navigate_forward(window, cx));
+            window.draw(cx).clear(cx);
+        });
+        browser.read_with(cx, |browser, cx| {
+            let page = settings_page(browser);
+            assert_ne!(page.entity_id(), first);
+            assert!(page.read(cx).tab == SettingsTab::Lyrics);
+            assert_eq!(page.read(cx).settings_scroll_handle.offset().y, -px(80.));
+        });
     }
 
     #[gpui::test]
@@ -1127,7 +1210,25 @@ mod tests {
             source: gpui::ScrollSource::Pointer,
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(cx.debug_bounds("track-row-2").unwrap().top() < row.top());
+        let scrolled_top = cx.debug_bounds("track-row-2").unwrap().top();
+        assert!(scrolled_top < row.top());
+        cx.update(|window, cx| {
+            browser.update(cx, |browser, cx| {
+                browser.open_search_artist(
+                    SearchArtist {
+                        mid: "another".into(),
+                        name: "Another".into(),
+                        cover_url: None,
+                    },
+                    window,
+                    cx,
+                );
+                assert_eq!(browser.artist.scroll_handle.offset().y, px(0.));
+                browser.navigate_back(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(cx.debug_bounds("track-row-2").unwrap().top(), scrolled_top);
         let preview = browser.read_with(cx, |browser, _| browser.artist_song_table.clone());
         preview.read_with(cx, |table, _| {
             assert_eq!(table.delegate().tracks().len(), 5);

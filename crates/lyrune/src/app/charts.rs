@@ -35,6 +35,19 @@ pub(super) struct ChartsPageState {
     period_week_scroll: ScrollHandle,
 }
 
+fn chart_scroll_area(
+    id: &'static str,
+    handle: &ScrollHandle,
+    area: Stateful<Div>,
+) -> Stateful<Div> {
+    let area = area.size_full().overflow_y_scroll().track_scroll(handle);
+    div()
+        .id(id)
+        .relative()
+        .child(ScrollBounce::new("wheel", handle, area).enabled(false))
+        .vertical_scrollbar(handle)
+}
+
 impl BrowserView {
     pub(super) fn show_charts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = NavigationPage::Charts {
@@ -240,11 +253,6 @@ impl BrowserView {
 
         div()
             .id("charts-page")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.charts.scroll_handle)
-            .vertical_scrollbar(&self.charts.scroll_handle)
             .child(
                 v_flex()
                     .w_full()
@@ -303,9 +311,9 @@ impl BrowserView {
                             .child(v_flex().w_full().gap_6().children(sections)),
                     ),
             )
-            .map(|area| {
-                ScrollBounce::new("charts-wheel", &self.charts.scroll_handle, area).enabled(false)
-            })
+            .map(|area| chart_scroll_area("charts", &self.charts.scroll_handle, area))
+            .flex_1()
+            .min_h_0()
             .into_any_element()
     }
 
@@ -479,16 +487,10 @@ impl BrowserView {
                         v_flex()
                             .id("chart-years")
                             .debug_selector(|| "chart-years".to_owned())
-                            .w(px(88.))
-                            .h_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&year_scroll)
                             .children(years)
-                            .vertical_scrollbar(&year_scroll)
-                            .map(|area| {
-                                ScrollBounce::new("chart-years-wheel", &year_scroll, area)
-                                    .enabled(false)
-                            }),
+                            .map(|area| chart_scroll_area("chart-year-list", &year_scroll, area))
+                            .w(px(88.))
+                            .h_full(),
                     )
                     .child(
                         v_flex()
@@ -497,16 +499,10 @@ impl BrowserView {
                                 chart.top_id, chart.history.year[year_index]
                             ))
                             .debug_selector(|| "chart-weeks".to_owned())
-                            .flex_1()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&week_scroll)
                             .children(weeks)
-                            .vertical_scrollbar(&week_scroll)
-                            .map(|area| {
-                                ScrollBounce::new("chart-weeks-wheel", &week_scroll, area)
-                                    .enabled(false)
-                            }),
+                            .map(|area| chart_scroll_area("chart-week-list", &week_scroll, area))
+                            .flex_1()
+                            .h_full(),
                     )
             })
             .into_any_element()

@@ -148,10 +148,13 @@ impl PlaybackQueue {
             let track = self.tracks.get(index)?;
             tracks.iter().position(|item| item.mid == track.mid)
         };
-        (
-            current.and_then(index_in_page),
-            loading.and_then(index_in_page),
-        )
+        let playing = current.and_then(index_in_page);
+        let loading = if loading == current {
+            playing
+        } else {
+            loading.and_then(index_in_page)
+        };
+        (playing, loading)
     }
 
     // 返回第一首新加入的歌曲，供队尾等待中的推荐续播使用；已有歌曲保留原位置和数据。
@@ -543,15 +546,29 @@ impl Playback {
         let Some(account_id) = self.account.read(cx).id() else {
             return;
         };
-        let Some(current_playback) = self.state.snapshot(account_id) else {
-            return;
-        };
-        if self.preferences.read(cx).settings.current_playback.as_ref() != Some(&current_playback) {
-            self.preferences.update(cx, |preferences, _| {
-                preferences.settings.current_playback = Some(current_playback);
-            });
-            self.preferences.read(cx).save();
-        }
+        self.preferences.update(cx, |preferences, _| {
+            if self.state.snapshot_queue_version == Some(self.state.queue_version)
+                && let Some(snapshot) = &mut preferences.settings.current_playback
+                && snapshot.account_id == account_id
+                && self
+                    .state
+                    .track()
+                    .is_some_and(|track| snapshot.track_mid == track.mid)
+            {
+                let position_ms = self.state.snapshot_position_ms();
+                if snapshot.position_ms != position_ms {
+                    snapshot.position_ms = position_ms;
+                    if let Some(writer) = &preferences.writer {
+                        writer.save_position(&preferences.settings);
+                    }
+                }
+            } else if let Some(snapshot) = self.state.snapshot(account_id)
+                && preferences.settings.current_playback.as_ref() != Some(&snapshot)
+            {
+                preferences.settings.current_playback = Some(snapshot);
+                preferences.save();
+            }
+        });
         self.state.last_persisted_at = Instant::now();
     }
 

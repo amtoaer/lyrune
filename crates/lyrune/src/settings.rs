@@ -2,6 +2,7 @@ use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -426,6 +427,8 @@ pub struct AppSettings {
     pub progress_frame_rate: FrameRate,
     pub last_library_view: Option<PersistedLibraryView>,
     pub current_playback: Option<PersistedPlayback>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    playback_revision: Option<u64>,
     pub window_size: Option<PersistedWindowSize>,
     pub sidebar_width: Option<u32>,
     pub check_updates_on_startup: bool,
@@ -441,6 +444,7 @@ impl Default for AppSettings {
             light_color_theme: ColorTheme::RosePineDawn,
             dark_color_theme: ColorTheme::RosePineMoon,
             legacy_color_theme: None,
+            playback_revision: None,
             tray_icon_style: TrayIconStyle::default(),
             window_decoration: WindowDecoration::default(),
             home_entry: HomeEntry::default(),
@@ -627,8 +631,20 @@ fn normalize_font_families(families: Vec<String>, defaults: Vec<String>) -> Vec<
 
 pub struct SettingsStore;
 
+#[derive(Serialize, Deserialize)]
+struct PlaybackProgress {
+    revision: u64,
+    position_ms: u64,
+}
+
+enum SettingsWrite {
+    Snapshot(Box<AppSettings>),
+    Position(u64),
+}
+
 pub struct SettingsWriter {
-    sender: mpsc::UnboundedSender<AppSettings>,
+    sender: mpsc::UnboundedSender<SettingsWrite>,
+    has_snapshot: Arc<AtomicBool>,
     task: JoinHandle<()>,
 }
 
@@ -639,20 +655,58 @@ impl SettingsWriter {
 
     fn start(path: PathBuf) -> Self {
         let (sender, mut receiver) = mpsc::unbounded_channel();
+        let has_snapshot = Arc::new(AtomicBool::new(false));
+        let committed = has_snapshot.clone();
         let task = RUNTIME.spawn(async move {
-            while let Some(settings) = receiver.recv().await {
+            let mut revision = None;
+            while let Some(write) = receiver.recv().await {
                 let path = path.clone();
-                // 等本次替换完成才接收下一份快照，旧进度不能覆盖新设置或退出账号的清空。
-                let _ =
-                    tokio::task::spawn_blocking(move || SettingsStore::save_to(&path, settings))
-                        .await;
+                // 只有成功落盘的完整快照才能接收后续进度；失败时下次提交重试完整快照。
+                revision = tokio::task::spawn_blocking(move || match write {
+                    SettingsWrite::Snapshot(mut settings) => {
+                        let id = settings.current_playback.as_ref().map(|_| rand::random());
+                        settings.playback_revision = id;
+                        SettingsStore::save_to(&path, *settings).ok().and(id)
+                    }
+                    SettingsWrite::Position(position_ms) => {
+                        let progress = PlaybackProgress {
+                            revision: revision?,
+                            position_ms,
+                        };
+                        let bytes = serde_json::to_vec(&progress).ok()?;
+                        SettingsStore::replace(&path.with_extension("position.json"), &bytes)
+                            .ok()?;
+                        revision
+                    }
+                })
+                .await
+                .unwrap_or_default();
+                committed.store(revision.is_some(), Ordering::Release);
             }
         });
-        Self { sender, task }
+        Self {
+            sender,
+            has_snapshot,
+            task,
+        }
     }
 
     pub fn save(&self, settings: &AppSettings) {
-        let _ = self.sender.send(settings.clone());
+        let _ = self
+            .sender
+            .send(SettingsWrite::Snapshot(Box::new(settings.clone())));
+    }
+
+    pub fn save_position(&self, settings: &AppSettings) {
+        if self.has_snapshot.load(Ordering::Acquire)
+            && let Some(playback) = &settings.current_playback
+        {
+            let _ = self
+                .sender
+                .send(SettingsWrite::Position(playback.position_ms));
+        } else {
+            self.save(settings);
+        }
     }
 
     // 仅用于应用退出；关闭唯一发送端后，任务会排空队列再结束。
@@ -675,6 +729,14 @@ impl SettingsStore {
             Err(error) if error.kind() == ErrorKind::NotFound => AppSettings::default(),
             Err(error) => return Err(error).context("无法读取应用设置"),
         };
+        if let Some(revision) = settings.playback_revision.take()
+            && let Some(playback) = &mut settings.current_playback
+            && let Ok(bytes) = fs::read(path.with_extension("position.json"))
+            && let Ok(progress) = serde_json::from_slice::<PlaybackProgress>(&bytes)
+            && progress.revision == revision
+        {
+            playback.position_ms = progress.position_ms;
+        }
         if settings.client_guid.trim().is_empty() {
             settings.client_guid = new_client_guid();
             Self::save_to(path, settings.clone())?;
@@ -687,12 +749,16 @@ impl SettingsStore {
         fs::create_dir_all(parent).context("无法创建应用设置目录")?;
         let serialized =
             serde_json::to_vec_pretty(&settings.normalized()).context("无法序列化应用设置")?;
+        Self::replace(path, &serialized)
+    }
+
+    fn replace(path: &Path, serialized: &[u8]) -> Result<()> {
         // 单一写入者使用同目录临时文件；中断时保留旧配置，下次保存覆盖残留临时文件。
         let temporary_path = path.with_extension("json.tmp");
         let mut temporary =
             fs::File::create(&temporary_path).context("无法创建应用设置临时文件")?;
         temporary
-            .write_all(&serialized)
+            .write_all(serialized)
             .context("无法写入应用设置临时文件")?;
         drop(temporary);
         fs::rename(&temporary_path, path).context("无法替换应用设置")?;
@@ -971,6 +1037,7 @@ mod tests {
             light_color_theme: ColorTheme::RosePineDawn,
             dark_color_theme: ColorTheme::CatppuccinMocha,
             legacy_color_theme: None,
+            playback_revision: None,
             tray_icon_style: TrayIconStyle::Light,
             window_decoration: WindowDecoration::Csd,
             home_entry: HomeEntry::Button,
@@ -1086,6 +1153,7 @@ mod tests {
             light_color_theme: ColorTheme::KanagawaWave,
             dark_color_theme: ColorTheme::EverforestDark,
             legacy_color_theme: None,
+            playback_revision: None,
             tray_icon_style: TrayIconStyle::Dark,
             window_decoration: WindowDecoration::Ssd,
             home_entry: HomeEntry::Logo,
@@ -1259,6 +1327,44 @@ mod tests {
         settings.volume = 0.37;
         assert!(SettingsStore::save_to(&path, settings).is_err());
         assert_eq!(fs::read(&path)?, original);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_progress_checkpoint() -> Result<()> {
+        let directory = test_directory("lyrune-progress");
+        let path = directory.join("settings.json");
+        let settings = AppSettings {
+            client_guid: "installation-guid".into(),
+            current_playback: Some(PersistedPlayback {
+                account_id: 123,
+                playlist_id: UserPlaylistId::Liked,
+                track_mid: "song".into(),
+                position_ms: 100,
+                queue_tracks: vec![Arc::new(track("song"))],
+                queue_modified: false,
+                queue_continuation: None,
+                queue_shuffle_order: None,
+            }),
+            ..Default::default()
+        };
+        let writer = SettingsWriter::start(path.clone());
+        writer.save_position(&settings);
+        writer.sender.send(SettingsWrite::Position(5100))?;
+        writer.finish();
+        let disk: AppSettings = serde_json::from_slice(&fs::read(&path)?)?;
+        assert_eq!(disk.current_playback.unwrap().position_ms, 100);
+        assert!(fs::metadata(path.with_extension("position.json"))?.len() < 100);
+        let restored = SettingsStore::load_from(&path)?.current_playback.unwrap();
+        assert_eq!(restored.position_ms, 5100);
+        assert_eq!(restored.queue_tracks[0].mid, "song");
+
+        let writer = SettingsWriter::start(path.clone());
+        writer.save(&settings);
+        writer.finish();
+        let restarted = SettingsStore::load_from(&path)?.current_playback.unwrap();
+        assert_eq!(restarted.position_ms, 100);
         fs::remove_dir_all(directory)?;
         Ok(())
     }

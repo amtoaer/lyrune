@@ -491,6 +491,15 @@ impl LyruneView {
             #[cfg(target_os = "linux")]
             PlaybackEvent::Stopped => self.progress.update(cx, |view, cx| view.stop(cx)),
             PlaybackEvent::CloseQualityMenu => self.quality_menu_open = false,
+            PlaybackEvent::QualityOptionsLoaded(result) => {
+                if !self.quality_menu_open {
+                    return;
+                }
+                if let Err(message) = result {
+                    self.quality_menu_open = false;
+                    self.notify_error(message.clone(), cx);
+                }
+            }
             #[cfg(target_os = "linux")]
             PlaybackEvent::VolumeChanged(volume) => self
                 .player_controls
@@ -760,7 +769,7 @@ impl LyruneView {
             let lyrics_waiting = show_lyrics
                 && track.as_ref().is_some_and(|track| {
                     let lyrics = self.lyrics.read(cx);
-                    lyrics.loading.contains(&track.mid) && !lyrics.adopted.contains_key(&track.mid)
+                    lyrics.loading.contains(&track.mid) && !lyrics.adopted.contains(&track.mid)
                 });
             let like_waiting = track.as_ref().is_some_and(|track| {
                 let browser = self.browser.read(cx);
@@ -806,11 +815,11 @@ impl LyruneView {
     ) {
         let track = self.displayed_track.as_deref();
         let mid = track.map(|track| track.mid.clone()).unwrap_or_default();
-        let content = if let Some(lyrics) = self.lyrics.read(cx).adopted.get(&mid) {
+        let content = if let Some(lyrics) = self.lyrics.read(cx).adopted.peek(&mid) {
             LyricsContent::Ready(lyrics.parsed.clone())
         } else if self.lyrics.read(cx).loading.contains(&mid) {
             LyricsContent::Loading
-        } else if let Some(error) = self.lyrics.read(cx).errors.get(&mid) {
+        } else if let Some(error) = self.lyrics.read(cx).errors.peek(&mid) {
             LyricsContent::Error(error.clone())
         } else {
             LyricsContent::Unloaded
@@ -881,15 +890,19 @@ impl LyruneView {
                             .right_0()
                             .bottom_0()
                             .h(available_height)
-                            // 零高度裁剪仍会执行子视图布局；隐藏时缓存，保留资源预热与状态失效。
-                            .child(if self.cover_backdrop_visible {
-                                self.lyrics_view.clone().into_any_element()
-                            } else {
-                                self.lyrics_view
-                                    .clone()
-                                    .cached(StyleRefinement::default().size_full())
-                                    .into_any_element()
-                            }),
+                            // 过渡时裁剪逐帧变化；稳定时由歌词高亮、滚动及封面动画自行使缓存失效。
+                            .child(
+                                if self.cover_backdrop_visible
+                                    && !self.cover_backdrop_fully_expanded
+                                {
+                                    self.lyrics_view.clone().into_any_element()
+                                } else {
+                                    self.lyrics_view
+                                        .clone()
+                                        .cached(StyleRefinement::default().size_full())
+                                        .into_any_element()
+                                },
+                            ),
                     ),
             )
             .into_any_element()
@@ -901,9 +914,8 @@ impl LyruneView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         let lyrics_controls = self.cover_backdrop_expanded;
-        let control_hover_background = theme.background.opacity(0.58);
+        let control_hover_background = cx.theme().background.opacity(0.58);
         let control_variant = ButtonCustomVariant::new(cx)
             .foreground(foreground)
             .hover(control_hover_background)
@@ -974,7 +986,6 @@ impl LyruneView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
         let popover_open = self.account_menu_open || self.quality_menu_open;
         let lyric_foreground = self
@@ -994,7 +1005,7 @@ impl LyruneView {
             }
         };
         let time_foreground = overlay_foreground(
-            theme.secondary_foreground,
+            cx.theme().secondary_foreground,
             available_height - px(EDGE_TIME_LABEL_OFFSET),
             px(20.),
         );
@@ -1009,8 +1020,8 @@ impl LyruneView {
             .size_full()
             .image_cache(self.image_cache.clone())
             .font(self.preferences.read(cx).fonts.ui.clone())
-            .bg(theme.background)
-            .text_color(theme.foreground)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
             .child(if self.cover_backdrop_fully_expanded {
                 div().flex_1().min_h_0().into_any_element()
             } else {
@@ -1038,7 +1049,7 @@ impl LyruneView {
             })
             .when(client_decorations, |this| {
                 let foreground = overlay_foreground(
-                    theme.foreground,
+                    cx.theme().foreground,
                     px(WINDOW_CONTROL_TOP),
                     px(WINDOW_CONTROL_SIZE),
                 );

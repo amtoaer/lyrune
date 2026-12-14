@@ -8,6 +8,7 @@ use gpui::{Context, Entity, EventEmitter};
 use lyrune_api::{CredentialSession, PlaybackOption, PlaylistPage, ProtocolClient, Quality, Track};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
 
 use crate::cache::{AudioCache, PreparedStream};
 use crate::player::{AudioPlayer, PreparedPlayback};
@@ -61,6 +62,7 @@ pub(super) enum PlaybackEvent {
     Stopped,
     PlayBrowsedTrack,
     CloseQualityMenu,
+    QualityOptionsLoaded(Result<(), String>),
     #[cfg(target_os = "linux")]
     VolumeChanged(f32),
     PlaylistLoaded(SharedPlaylistResource),
@@ -187,6 +189,7 @@ pub(super) struct PlaybackState {
     pub(super) queue_generation: u64,
     // 队列歌曲或播放顺序变化时递增；播放队列面板据此按需同步，不在每次渲染时复制队列。
     pub(super) queue_version: u64,
+    pub(super) snapshot_queue_version: Option<u64>,
     // loading 可在当前歌曲播放时预取；waiting 表示已到队尾，结果到达后需要续播。
     pub(super) recommendation_loading: bool,
     pub(super) waiting_for_recommendation: bool,
@@ -213,6 +216,7 @@ impl PlaybackState {
             queue: None,
             queue_generation: 0,
             queue_version: 0,
+            snapshot_queue_version: None,
             recommendation_loading: false,
             waiting_for_recommendation: false,
             current_track: None,
@@ -319,24 +323,27 @@ impl PlaybackState {
             && self.audio.as_deref().is_some_and(AudioPlayer::is_playing)
     }
 
+    pub(super) fn snapshot_position_ms(&mut self) -> u64 {
+        // 加载/停止时设备时钟可能仍属于上一音源；保存显式位置，不能用设备位置覆盖。
+        if self.load.track.is_none()
+            && self.started
+            && let Some(audio) = &self.audio
+        {
+            self.position = audio.position();
+        }
+        self.position.as_millis().min(u64::MAX as u128) as u64
+    }
+
     pub(super) fn snapshot(&mut self, account_id: u64) -> Option<PersistedPlayback> {
+        let position_ms = self.snapshot_position_ms();
         let queue = self.queue.as_ref()?;
         let track = queue.tracks.get(self.current_track?)?;
-        // 加载/停止时设备时钟可能仍属于上一音源；保存显式位置，不能用设备位置覆盖。
-        let position = if self.load.track.is_some() || !self.started {
-            self.position
-        } else {
-            self.audio
-                .as_deref()
-                .map(AudioPlayer::position)
-                .unwrap_or(self.position)
-        };
-        self.position = position;
+        self.snapshot_queue_version = Some(self.queue_version);
         Some(PersistedPlayback {
             account_id,
             playlist_id: queue.playlist_id.clone(),
             track_mid: track.mid.clone(),
-            position_ms: position.as_millis().min(u64::MAX as u128) as u64,
+            position_ms,
             queue_tracks: queue.tracks.clone(),
             queue_modified: queue.modified,
             queue_continuation: queue.continuation,
@@ -348,17 +355,20 @@ impl PlaybackState {
 #[derive(Default)]
 pub(super) struct PlaybackLoad {
     generation: u64,
+    pub(super) cancel: CancellationToken,
     presentation: Option<(Instant, oneshot::Sender<()>)>,
     // 属于播放队列，不是当前页面表格中的行号。
     pub(super) track: Option<usize>,
     // 加载中再次切换音质时沿用原来的播放意图，此时不能从已停止的音频设备推断。
     pub(super) autoplay: bool,
+    pub(super) loading_qualities: bool,
 }
 
 impl PlaybackLoad {
-    // 只使旧结果失效，不取消任务或清除加载标记。
     // 停止和退出需要先失效，再停止设备，最后清除加载标记。
     pub(super) fn invalidate(&mut self) -> u64 {
+        std::mem::take(&mut self.cancel).cancel();
+        self.loading_qualities = false;
         self.presentation = None;
         self.generation = self.generation.wrapping_add(1);
         self.generation
@@ -406,16 +416,17 @@ async fn prepare_playback_option(
     audio_cache: &AudioCache,
     option: &PlaybackOption,
     track: &Track,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<PreparedStream> {
     let urls = option.urls().map(str::to_owned).collect::<Vec<_>>();
     if option.encrypted {
         let ekey = option.ekey.as_deref().context("QQ 音乐加密音源缺少 ekey")?;
         audio_cache
-            .prepare_encrypted(urls, ekey, track, option.quality)
+            .prepare_encrypted(urls, ekey, track, option.quality, cancel)
             .await
     } else {
         audio_cache
-            .prepare_with_fallbacks(urls, track, option.quality)
+            .prepare_with_fallbacks(urls, track, option.quality, cancel)
             .await
     }
 }
@@ -427,40 +438,55 @@ enum PlaybackLoadEvent {
 }
 
 // 只准备音源，不读取或修改界面状态；返回后仍由 GPUI 接收端检查播放版本。
-async fn prepare_playback_stream(
+#[allow(clippy::too_many_arguments)]
+async fn prepare_playback(
     audio_cache: &AudioCache,
     client: &ProtocolClient,
     credential: &CredentialSession,
     track: &Track,
     desired_quality: Quality,
-    reused_options: Option<Vec<PlaybackOption>>,
+    resume_at: Duration,
+    mut options: Vec<PlaybackOption>,
     sender: &mpsc::Sender<PlaybackLoadEvent>,
-) -> anyhow::Result<(PreparedStream, PlaybackLocation, Vec<Quality>)> {
-    // 旧地址可能已过期；复用失败后重新解析音源，再尝试当前可用的音质。
-    let reused_stream = if let Some(options) = reused_options
-        && let Some(option) = options
+    cancel: &CancellationToken,
+) -> anyhow::Result<(PreparedPlayback, PlaybackLocation, Vec<Quality>)> {
+    // 只检查元数据允许的首选档；本地存在较低档不能证明账号拿不到更高音质。
+    let mut cached = match track.preferred_quality_from_metadata(desired_quality) {
+        Some(quality) => audio_cache
+            .prepare_cached(track, quality, cancel)
+            .await?
+            .map(|stream| (quality, stream)),
+        None => None,
+    };
+    let mut retried = false;
+    loop {
+        // 旧地址可能已过期；复用失败后重新解析音源，再尝试当前可用的音质。
+        let reused = if let Some(hit) = cached.take() {
+            Some(hit)
+        } else if let Some(option) = options
             .iter()
             .find(|option| option.quality == desired_quality)
-    {
-        prepare_playback_option(audio_cache, option, track)
-            .await
-            .ok()
-            .map(|stream| {
-                (
-                    desired_quality,
-                    stream,
-                    options.iter().map(|option| option.quality).collect(),
-                    options,
-                )
-            })
-    } else {
-        None
-    };
-    let (quality, stream, available_qualities, options) = match reused_stream {
-        Some(reused) => reused,
-        None => {
+        {
+            prepare_playback_option(audio_cache, option, track, cancel)
+                .await
+                .ok()
+                .map(|stream| (desired_quality, stream))
+        } else {
+            None
+        };
+        let (quality, stream, available_qualities) = if let Some((quality, stream)) = reused {
+            let available = if options.is_empty() {
+                vec![quality]
+            } else {
+                options.iter().map(|option| option.quality).collect()
+            };
+            (quality, stream, available)
+        } else {
+            anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let _ = sender.send(PlaybackLoadEvent::ResolvingOptions).await;
-            let options = client.playback_options(credential, track).await?;
+            // 音源解析可能同时刷新账号凭据；让该请求完成，但不再为失效的播放启动下载。
+            options = client.playback_options(credential, track).await?;
+            anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
             let mut available_qualities = options
                 .iter()
                 .map(|option| option.quality)
@@ -472,10 +498,12 @@ async fn prepare_playback_stream(
             let mut prepared = None;
             let mut last_error = None;
             for quality in candidates {
+                anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
                 let Some(option) = options.iter().find(|option| option.quality == quality) else {
                     continue;
                 };
-                let stream_result = prepare_playback_option(audio_cache, option, track).await;
+                let stream_result =
+                    prepare_playback_option(audio_cache, option, track, cancel).await;
                 match stream_result {
                     Ok(stream) => {
                         prepared = Some((quality, stream));
@@ -494,18 +522,31 @@ async fn prepare_playback_stream(
             let (quality, stream) = prepared.ok_or_else(|| {
                 last_error.unwrap_or_else(|| anyhow::anyhow!("QQ 音乐没有返回当前账号可播放的音质"))
             })?;
-            (quality, stream, available_qualities, options)
+            (quality, stream, available_qualities)
+        };
+        anyhow::ensure!(!cancel.is_cancelled(), "音源准备已取消");
+        let key = stream.source.complete_key().map(str::to_owned);
+        let playback = PreparedPlayback::prepare(stream, resume_at, cancel).await;
+        if let Err(error) = &playback
+            && let Some(key) = key
+            && PreparedPlayback::invalid_audio(error)
+        {
+            audio_cache.invalidate(&key, cancel).await?;
+            if !retried {
+                retried = true;
+                continue;
+            }
         }
-    };
-    Ok((
-        stream,
-        PlaybackLocation {
-            track_mid: track.mid.clone(),
-            quality,
-            options,
-        },
-        available_qualities,
-    ))
+        return Ok((
+            playback?,
+            PlaybackLocation {
+                track_mid: track.mid.clone(),
+                quality,
+                options,
+            },
+            available_qualities,
+        ));
+    }
 }
 
 impl Playback {
@@ -565,7 +606,8 @@ impl Playback {
             .location
             .as_ref()
             .filter(|location| location.track_mid == track.mid)
-            .map(|location| location.options.clone());
+            .map(|location| location.options.clone())
+            .unwrap_or_default();
 
         audio.stop();
         let current_is_same_track = self
@@ -577,7 +619,7 @@ impl Playback {
             lyrics.ensure_track_lyrics(
                 client.clone(),
                 credential.clone(),
-                track.as_ref().clone(),
+                track.clone(),
                 current_is_same_track,
                 playback,
                 cx,
@@ -613,28 +655,23 @@ impl Playback {
 
         let track_title = track.title.clone();
         let (sender, mut receiver) = mpsc::channel(1);
-        // 丢弃 Tokio JoinHandle 会让任务继续运行。即使界面已离开，缓存准备仍可完成；
-        // 通道关闭只表示结果无人接收，不能因此改变已启动任务的执行路径。
+        let cancel = self.state.load.cancel.clone();
         drop(RUNTIME.spawn(async move {
-            let result = async {
-                let (stream, location, available_qualities) = prepare_playback_stream(
-                    &audio_cache,
-                    &client,
-                    &credential,
-                    &track,
-                    desired_quality,
-                    reused_options,
-                    &sender,
-                )
-                .await?;
-                let playback =
-                    tokio::task::spawn_blocking(move || PreparedPlayback::new(stream, resume_at))
-                        .await
-                        .context("音频解码准备任务异常退出")??;
-                Ok::<_, anyhow::Error>((playback, location, available_qualities))
-            }
+            let result = prepare_playback(
+                &audio_cache,
+                &client,
+                &credential,
+                &track,
+                desired_quality,
+                resume_at,
+                reused_options,
+                &sender,
+                &cancel,
+            )
             .await;
-            let _ = sender.send(PlaybackLoadEvent::Finished(result)).await;
+            if !cancel.is_cancelled() {
+                let _ = sender.send(PlaybackLoadEvent::Finished(result)).await;
+            }
         }));
 
         cx.spawn(async move |this, cx| {
@@ -933,19 +970,76 @@ impl Playback {
     }
 
     pub(super) fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
-        self.preferences.update(cx, |preferences, cx| {
-            preferences.settings.volume = volume.clamp(0., 1.);
-            if preferences.settings.volume > 0. {
-                preferences.settings.last_nonzero_volume = preferences.settings.volume;
+        let volume = volume.clamp(0., 1.);
+        if self.preferences.read(cx).settings.volume == volume {
+            return;
+        }
+        self.preferences.update(cx, |preferences, _| {
+            preferences.settings.volume = volume;
+            if volume > 0. {
+                preferences.settings.last_nonzero_volume = volume;
             }
-            cx.notify();
         });
         if let Some(audio) = &self.state.audio {
-            audio.set_volume(self.preferences.read(cx).settings.volume);
+            audio.set_volume(volume);
         }
         #[cfg(target_os = "linux")]
-        self.sync_mpris(false, cx);
-        cx.notify();
+        if let Some(mpris) = &self.mpris {
+            mpris.update_volume(volume);
+        }
+    }
+
+    pub(super) fn load_quality_options(&mut self, cx: &mut Context<Self>) {
+        if self.state.load.loading_qualities || self.state.load.track.is_some() {
+            return;
+        }
+        let Some(track) = self.state.track_arc().cloned() else {
+            return;
+        };
+        if !self
+            .state
+            .location
+            .as_ref()
+            .is_some_and(|location| location.track_mid == track.mid && location.options.is_empty())
+        {
+            return;
+        }
+        let (Some(client), Some(credential)) = (
+            self.protocol_client.clone(),
+            self.account.read(cx).credential.clone(),
+        ) else {
+            return;
+        };
+        let generation = self.state.load.generation;
+        self.state.load.loading_qualities = true;
+        let task = RUNTIME.spawn(async move { client.playback_options(&credential, &track).await });
+        cx.spawn(async move |this, cx| {
+            let result = task
+                .await
+                .context("音质查询任务异常退出")
+                .and_then(|result| result);
+            let _ = this.update(cx, |this, cx| {
+                if !this.state.load.is_current(generation) {
+                    return;
+                }
+                this.state.load.loading_qualities = false;
+                let Some(location) = &mut this.state.location else {
+                    return;
+                };
+                let result = match result {
+                    Ok(options) if !options.is_empty() => {
+                        this.state.available_qualities =
+                            options.iter().map(|option| option.quality).collect();
+                        location.options = options;
+                        Ok(())
+                    }
+                    Ok(_) => Err("QQ 音乐没有返回当前账号可播放的音质".to_owned()),
+                    Err(error) => Err(format!("获取可用音质失败：{error:#}")),
+                };
+                cx.emit(PlaybackEvent::QualityOptionsLoaded(result));
+            });
+        })
+        .detach();
     }
 
     pub(super) fn set_playback_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {
@@ -987,5 +1081,97 @@ impl Playback {
                 .unwrap_or(self.state.position)
         };
         self.start_playback(index, resume_at, Some(quality), autoplay, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn test_cached_playback() -> anyhow::Result<()> {
+        let root = std::env::temp_dir().join(format!("lyrune-playback-{}", rand::random::<u64>()));
+        let cache = AudioCache::with_root(root.clone())?;
+        let client = ProtocolClient::new()?;
+        let credential = CredentialSession::new(serde_json::from_value(serde_json::json!({
+            "music_id": 1, "music_key": "", "refresh_token": "", "refresh_key": "", "login_type": 2
+        }))?);
+        // 一旦请求播放地址，凭据检查立即失败，不访问真实服务。
+        credential.revoke();
+        let mut track: Track = serde_json::from_value(serde_json::json!({
+            "mid": "song", "title": "Song", "artists": "", "album": "", "album_mid": "",
+            "duration_seconds": 1, "high_size_bytes": 4170, "lossless_size_bytes": 0,
+            "hi_res_size_bytes": 0, "atmos_stereo_size_bytes": 0,
+            "atmos_surround_size_bytes": 0, "master_size_bytes": 0
+        }))?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/song.mp3", listener.local_addr()?);
+        let server = tokio::spawn(async move {
+            let mut frame = [0u8; 417];
+            frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
+            for body in [vec![0; 4170], frame.repeat(10)] {
+                let (mut socket, _) = listener.accept().await?;
+                let mut reader = BufReader::new(&mut socket);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert!(reader.read_line(&mut request).await? > 0);
+                }
+                assert!(request.starts_with("GET "));
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 4170\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                socket.write_all(&body).await?;
+            }
+            Ok::<_, std::io::Error>(())
+        });
+        let mut source = cache.prepare(&url, &track, Quality::High).await?.source;
+        tokio::task::spawn_blocking(move || source.read_to_end(&mut Vec::new())).await??;
+        let cancel = CancellationToken::new();
+        let (sender, mut events) = mpsc::channel(1);
+        let option = PlaybackOption {
+            quality: Quality::High,
+            url,
+            fallback_urls: vec![],
+            encrypted: false,
+            ekey: None,
+        };
+        let prepare = async |track: &Track, quality, options| {
+            prepare_playback(
+                &cache,
+                &client,
+                &credential,
+                track,
+                quality,
+                Duration::ZERO,
+                options,
+                &sender,
+                &cancel,
+            )
+            .await
+        };
+        // 首次命中的完整文件已损坏，重试应使用已有地址补回文件。
+        drop(prepare(&track, Quality::High, vec![option]).await?);
+        server.await??;
+        let (_, location, available) = prepare(&track, Quality::Master, Vec::new()).await?;
+        assert_eq!(location.quality, Quality::High);
+        assert!(location.options.is_empty());
+        assert_eq!(available, [Quality::High]);
+        assert!(events.try_recv().is_err());
+
+        track.lossless_size_bytes = None;
+        assert!(prepare(&track, Quality::Master, Vec::new()).await.is_err());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(PlaybackLoadEvent::ResolvingOptions)
+        ));
+        std::fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

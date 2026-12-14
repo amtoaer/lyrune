@@ -24,7 +24,7 @@ const THUMBNAIL_CACHE_DIR: &str = "thumbnails-v1";
 const BLURRED_COVER_SIZE: u32 = 128;
 
 #[derive(Clone)]
-enum CachedImageFile {}
+pub(crate) enum CachedImageFile {}
 
 #[derive(Clone)]
 enum CachedThumbnailFile {}

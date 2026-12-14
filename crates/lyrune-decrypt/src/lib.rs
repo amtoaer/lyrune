@@ -252,6 +252,10 @@ struct Rc4 {
     key: Vec<u8>,
     state: Vec<u8>,
     hash: u32,
+    work: Vec<u8>,
+    next_position: usize,
+    j: usize,
+    k: usize,
 }
 
 impl Rc4 {
@@ -272,7 +276,15 @@ impl Rc4 {
                 hash = next;
             }
         }
-        Self { key, state, hash }
+        Self {
+            key,
+            work: state.clone(),
+            state,
+            hash,
+            next_position: 0,
+            j: 0,
+            k: 0,
+        }
     }
 
     fn skip(&self, id: usize) -> usize {
@@ -283,7 +295,7 @@ impl Rc4 {
         (self.hash as f64 / ((id + 1) * seed) as f64 * 100.) as usize % self.key.len()
     }
 
-    fn decrypt(&self, mut data: &mut [u8], offset: u64) {
+    fn decrypt(&mut self, mut data: &mut [u8], offset: u64) {
         let mut position = offset as usize;
         if position < 128 {
             let length = data.len().min(128 - position);
@@ -293,26 +305,39 @@ impl Rc4 {
             data = &mut data[length..];
             position += length;
         }
-        let mut processed = 0;
-        let mut work = vec![0u8; self.state.len()];
-        while processed < data.len() {
-            let length = (data.len() - processed).min(5120 - position % 5120);
-            work.copy_from_slice(&self.state);
-            let mut j = 0;
-            let mut k = 0;
-            let skip = position % 5120 + self.skip(position / 5120);
-            for index in -(skip as isize)..length as isize {
-                j = (j + 1) % work.len();
-                k = (usize::from(work[j]) + k) % work.len();
-                work.swap(j, k);
-                if index >= 0 {
-                    data[processed + index as usize] ^=
-                        work[(usize::from(work[j]) + usize::from(work[k])) % work.len()];
+        const SEGMENT: usize = 5120;
+        while !data.is_empty() {
+            let within = position % SEGMENT;
+            let length = data.len().min(SEGMENT - within);
+            if within == 0 || self.next_position != position {
+                self.work.copy_from_slice(&self.state);
+                self.j = 0;
+                self.k = 0;
+                for _ in 0..within + self.skip(position / SEGMENT) {
+                    self.advance();
                 }
             }
-            processed += length;
+            for byte in &mut data[..length] {
+                self.advance();
+                let index = usize::from(self.work[self.j]) + usize::from(self.work[self.k]);
+                *byte ^= self.work[index % self.work.len()];
+            }
+            data = &mut data[length..];
             position += length;
+            self.next_position = position;
         }
+    }
+
+    fn advance(&mut self) {
+        self.j += 1;
+        if self.j == self.work.len() {
+            self.j = 0;
+        }
+        self.k += usize::from(self.work[self.j]);
+        if self.k >= self.work.len() {
+            self.k -= self.work.len();
+        }
+        self.work.swap(self.j, self.k);
     }
 }
 
@@ -380,6 +405,23 @@ mod tests {
         }
         footer[0xb8..].copy_from_slice(MAGIC);
         footer
+    }
+
+    #[test]
+    fn test_rc4_chunked_seek() {
+        let key = (0..512).map(|i| ((i * 47 + 11) % 255 + 1) as u8).collect();
+        let mut cipher = Rc4::new(key);
+        let mut bytes = [0; 5128];
+        for (index, chunk) in bytes.chunks_mut(127).enumerate() {
+            cipher.decrypt(chunk, (index * 127) as u64);
+        }
+        assert_eq!(&bytes[124..132], &[247, 227, 125, 73, 212, 226, 67, 146]);
+        assert_eq!(
+            &bytes[5116..],
+            &[137, 145, 250, 167, 50, 234, 70, 183, 107, 36, 82, 104]
+        );
+        cipher.decrypt(&mut bytes[1024..], 1024);
+        assert!(bytes[1024..].iter().all(|&b| b == 0));
     }
 
     #[test]

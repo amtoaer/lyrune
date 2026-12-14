@@ -1,12 +1,14 @@
 //! 歌词的内存/磁盘缓存及后台刷新；解析在 lyrics，显示与动画在 lyrics_view。
 
 use std::collections::HashSet;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::playback::Playback;
 use gpui::{Context, WeakEntity};
 use hashbrown::HashMap;
+use lru::LruCache;
 use lyrune_api::{CredentialSession, ProtocolClient, Track};
 use tokio::sync::mpsc;
 
@@ -15,6 +17,7 @@ use super::unix_timestamp_secs;
 use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
 
+const LYRIC_MEMORY_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 const LYRIC_CACHE_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 #[derive(Clone)]
@@ -31,20 +34,26 @@ impl MemoryLyrics {
 
 pub(super) struct LyricsCache {
     disk: Option<LyricDiskCache>,
-    pub(super) adopted: HashMap<String, MemoryLyrics>,
+    pub(super) adopted: LruCache<String, MemoryLyrics>,
     pending: HashMap<String, MemoryLyrics>,
     pub(super) loading: HashSet<String>,
-    pub(super) errors: HashMap<String, String>,
+    pub(super) errors: LruCache<String, String>,
 }
 
 impl LyricsCache {
     pub(super) fn new(disk: Option<LyricDiskCache>) -> Self {
         Self {
             disk,
-            adopted: HashMap::new(),
+            adopted: LruCache::new(LYRIC_MEMORY_CAPACITY),
             pending: HashMap::new(),
             loading: HashSet::new(),
-            errors: HashMap::new(),
+            errors: LruCache::new(LYRIC_MEMORY_CAPACITY),
+        }
+    }
+
+    fn adopt(&mut self, mid: &str, lyrics: MemoryLyrics) {
+        if let Some((removed, _)) = self.adopted.push(mid.to_owned(), lyrics) {
+            self.pending.remove(&removed);
         }
     }
 
@@ -52,49 +61,41 @@ impl LyricsCache {
         let Some(pending) = self.pending.remove(mid) else {
             return false;
         };
-        self.adopted.insert(mid.to_owned(), pending);
+        self.adopt(mid, pending);
         true
     }
 
     fn apply(&mut self, mid: &str, event: LyricLoadEvent, is_current: bool) {
         match event {
             LyricLoadEvent::Disk { lyrics, fresh } => {
-                self.errors.remove(mid);
-                self.adopted.insert(mid.to_owned(), lyrics);
+                self.errors.pop(mid);
+                self.adopt(mid, lyrics);
                 if fresh {
                     self.loading.remove(mid);
                 }
             }
-            LyricLoadEvent::Network { result, had_cached } => {
+            LyricLoadEvent::Network(result) => {
                 self.loading.remove(mid);
                 match result {
                     Ok(lyrics) => {
-                        self.errors.remove(mid);
-                        let unchanged = self
-                            .adopted
-                            .get(mid)
-                            .is_some_and(|cached| cached.parsed == lyrics.parsed);
-                        // 正在播放的歌词保持本次显示内容，避免刷新后时间轴和排版突然跳变。
-                        // 有变化的新内容暂存到 pending，下次选择该曲时再启用。
-                        if had_cached && is_current {
-                            if unchanged {
-                                if let Some(cached) = self.adopted.get_mut(mid) {
-                                    cached.fetched_at_secs = lyrics.fetched_at_secs;
-                                }
+                        self.errors.pop(mid);
+                        // 当前曲的时间轴保持不变；后台刷新期间缓存也可能已被淘汰。
+                        if is_current && let Some(cached) = self.adopted.get_mut(mid) {
+                            if cached.parsed == lyrics.parsed {
+                                cached.fetched_at_secs = lyrics.fetched_at_secs;
                                 self.pending.remove(mid);
                             } else {
                                 self.pending.insert(mid.to_owned(), lyrics);
                             }
                         } else {
-                            self.pending.remove(mid);
-                            self.adopted.insert(mid.to_owned(), lyrics);
+                            self.adopt(mid, lyrics);
                         }
                     }
-                    Err(error) if !had_cached => {
-                        self.errors.insert(mid.to_owned(), format!("{error:#}"));
+                    Err(error) if !self.adopted.contains(mid) => {
+                        self.errors.put(mid.to_owned(), format!("{error:#}"));
                     }
                     Err(_) => {
-                        self.errors.remove(mid);
+                        self.errors.pop(mid);
                     }
                 }
             }
@@ -103,14 +104,8 @@ impl LyricsCache {
 }
 
 enum LyricLoadEvent {
-    Disk {
-        lyrics: MemoryLyrics,
-        fresh: bool,
-    },
-    Network {
-        result: anyhow::Result<MemoryLyrics>,
-        had_cached: bool,
-    },
+    Disk { lyrics: MemoryLyrics, fresh: bool },
+    Network(anyhow::Result<MemoryLyrics>),
 }
 
 impl LyricsCache {
@@ -118,7 +113,7 @@ impl LyricsCache {
         &mut self,
         client: ProtocolClient,
         credential: CredentialSession,
-        track: Track,
+        track: Arc<Track>,
         current_is_same_track: bool,
         playback: WeakEntity<Playback>,
         cx: &mut Context<Self>,
@@ -131,21 +126,19 @@ impl LyricsCache {
         if !current_is_same_track && self.adopt_pending(&mid) {
             cx.notify();
         }
-        let had_cached = self.adopted.contains_key(&mid);
+        let cached = self.adopted.get(&mid);
         if self
             .pending
             .get(&mid)
             .is_some_and(|lyrics| current_is_same_track && lyrics.is_fresh(unix_timestamp_secs()))
-            || self
-                .adopted
-                .get(&mid)
-                .is_some_and(|lyrics| lyrics.is_fresh(unix_timestamp_secs()))
+            || cached.is_some_and(|lyrics| lyrics.is_fresh(unix_timestamp_secs()))
             || !self.loading.insert(mid.clone())
         {
             return;
         }
 
-        self.errors.remove(&mid);
+        let had_cached = cached.is_some();
+        self.errors.pop(&mid);
         cx.notify();
 
         let disk_cache = self.disk.clone();
@@ -153,7 +146,6 @@ impl LyricsCache {
         let worker_mid = mid.clone();
         drop(RUNTIME.spawn(async move {
             // 先显示磁盘缓存；过期缓存也可用，网络失败时仍保留已有歌词。
-            let mut had_cached = had_cached;
             if !had_cached
                 && let Some(cache) = disk_cache.as_ref()
                 && let Ok(Some(cached)) = cache.load(&worker_mid).await
@@ -177,7 +169,6 @@ impl LyricsCache {
                 if fresh {
                     return;
                 }
-                had_cached = true;
             }
 
             let result = match client.lyrics(&credential, &track).await {
@@ -197,9 +188,7 @@ impl LyricsCache {
                 }
                 Err(error) => Err(error),
             };
-            let _ = sender
-                .send(LyricLoadEvent::Network { result, had_cached })
-                .await;
+            let _ = sender.send(LyricLoadEvent::Network(result)).await;
         }));
 
         cx.spawn(async move |this, cx| {
@@ -209,7 +198,11 @@ impl LyricsCache {
                         // 页面和歌词缓存都可能比请求活得更久；是否正在播放以播放实体为准。
                         let is_current = playback
                             .read_with(cx, |playback, _| {
-                                playback.state.track().is_some_and(|track| track.mid == mid)
+                                playback.state.track().is_some_and(|track| {
+                                    this.adopted.promote(&track.mid);
+                                    this.errors.promote(&track.mid);
+                                    track.mid == mid
+                                })
                             })
                             .unwrap_or(false);
                         this.apply(&mid, event, is_current);
@@ -222,7 +215,7 @@ impl LyricsCache {
             }
             let _ = this.update(cx, |this, cx| {
                 // 保留原通道结束规则：只清理尚无内容的请求；不能把磁盘/网络两阶段改成统一 finally。
-                if !this.adopted.contains_key(&mid) && this.loading.remove(&mid) {
+                if !this.adopted.contains(&mid) && this.loading.remove(&mid) {
                     cx.notify();
                 }
             });
@@ -258,42 +251,51 @@ mod tests {
         assert!(cache.loading.contains("song"));
 
         let changed = cached("[00:02.00]changed", 2);
-        cache.apply(
-            "song",
-            LyricLoadEvent::Network {
-                result: Ok(changed.clone()),
-                had_cached: true,
-            },
-            true,
-        );
+        cache.apply("song", LyricLoadEvent::Network(Ok(changed.clone())), true);
         assert!(!cache.loading.contains("song"));
-        assert!(Arc::ptr_eq(&cache.adopted["song"].parsed, &old.parsed));
+        assert!(Arc::ptr_eq(
+            &cache.adopted.peek("song").unwrap().parsed,
+            &old.parsed
+        ));
         assert_eq!(cache.pending["song"].parsed, changed.parsed);
 
         // 相同内容只刷新时间，不替换当前渲染持有的 Arc，并清除之前待采用的不同内容。
         cache.apply(
             "song",
-            LyricLoadEvent::Network {
-                result: Ok(cached("[00:01.00]old", 3)),
-                had_cached: true,
-            },
+            LyricLoadEvent::Network(Ok(cached("[00:01.00]old", 3))),
             true,
         );
-        assert_eq!(cache.adopted["song"].fetched_at_secs, 3);
-        assert!(Arc::ptr_eq(&cache.adopted["song"].parsed, &old.parsed));
+        assert_eq!(cache.adopted.peek("song").unwrap().fetched_at_secs, 3);
+        assert!(Arc::ptr_eq(
+            &cache.adopted.peek("song").unwrap().parsed,
+            &old.parsed
+        ));
         assert!(!cache.pending.contains_key("song"));
 
+        cache.apply("song", LyricLoadEvent::Network(Ok(changed.clone())), true);
+        assert!(cache.adopt_pending("song"));
+        assert_eq!(cache.adopted.peek("song").unwrap().parsed, changed.parsed);
+        assert!(!cache.adopt_pending("song"));
+    }
+
+    #[test]
+    fn test_lyric_eviction() {
+        let mut cache = LyricsCache::new(None);
+        let lyrics = cached("[00:01.00]old", 1);
+        cache.adopt("old", lyrics.clone());
+        cache.adopt("current", lyrics.clone());
         cache.apply(
-            "song",
-            LyricLoadEvent::Network {
-                result: Ok(changed.clone()),
-                had_cached: true,
-            },
+            "old",
+            LyricLoadEvent::Network(Ok(cached("[00:02.00]new", 2))),
             true,
         );
-        assert!(cache.adopt_pending("song"));
-        assert_eq!(cache.adopted["song"].parsed, changed.parsed);
-        assert!(!cache.adopt_pending("song"));
+        cache.adopted.promote("current");
+        for i in 1..LYRIC_MEMORY_CAPACITY.get() {
+            cache.adopt(&i.to_string(), lyrics.clone());
+        }
+        assert!(cache.adopted.contains("current"));
+        assert!(!cache.adopted.contains("old"));
+        assert!(!cache.adopt_pending("old"));
     }
 
     #[test]
@@ -302,10 +304,7 @@ mod tests {
         cache.loading.insert("song".to_owned());
         cache.apply(
             "song",
-            LyricLoadEvent::Network {
-                result: Err(anyhow::anyhow!("offline")),
-                had_cached: false,
-            },
+            LyricLoadEvent::Network(Err(anyhow::anyhow!("offline"))),
             true,
         );
         assert_eq!(
@@ -325,28 +324,21 @@ mod tests {
             false,
         );
         assert!(!cache.loading.contains("song"));
-        assert!(!cache.errors.contains_key("song"));
+        assert!(!cache.errors.contains("song"));
         cache.apply(
             "song",
-            LyricLoadEvent::Network {
-                result: Err(anyhow::anyhow!("offline")),
-                had_cached: true,
-            },
+            LyricLoadEvent::Network(Err(anyhow::anyhow!("offline"))),
             true,
         );
-        assert!(Arc::ptr_eq(&cache.adopted["song"].parsed, &old.parsed));
-        assert!(!cache.errors.contains_key("song"));
+        assert!(Arc::ptr_eq(
+            &cache.adopted.peek("song").unwrap().parsed,
+            &old.parsed
+        ));
+        assert!(!cache.errors.contains("song"));
 
         let changed = cached("[00:02.00]changed", 2);
-        cache.apply(
-            "song",
-            LyricLoadEvent::Network {
-                result: Ok(changed.clone()),
-                had_cached: true,
-            },
-            false,
-        );
-        assert_eq!(cache.adopted["song"].parsed, changed.parsed);
+        cache.apply("song", LyricLoadEvent::Network(Ok(changed.clone())), false);
+        assert_eq!(cache.adopted.peek("song").unwrap().parsed, changed.parsed);
         assert!(!cache.pending.contains_key("song"));
     }
 }

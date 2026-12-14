@@ -150,25 +150,30 @@ impl ProtocolClient {
         credential: &CredentialSession,
     ) -> Result<Vec<UserPlaylist>> {
         let current = credential.ensure_fresh().await?;
-        let liked_data = self
-            .playlist_data(credential, &UserPlaylistId::Liked, 0, 1)
-            .await
-            .context("无法读取“已点赞的歌曲”概要")?;
+        let (liked_data, created_data, favorites) = tokio::try_join!(
+            async {
+                self.playlist_data(credential, &UserPlaylistId::Liked, 0, 1)
+                    .await
+                    .context("无法读取“已点赞的歌曲”概要")
+            },
+            async {
+                self.call_with_session(
+                    "music.musicasset.PlaylistBaseRead",
+                    "GetPlaylistByUin",
+                    json!({ "uin": current.music_id.to_string() }),
+                    credential,
+                    &current,
+                    None,
+                )
+                .await
+                .context("无法加载用户创建的 QQ 音乐歌单")
+            },
+            self.favorite_playlists(credential, &current),
+        )?;
         let mut liked = playlist_from_detail(&liked_data, UserPlaylist::liked());
         liked.track_count =
             integer_field(&liked_data, &["total_song_num", "total"]).unwrap_or_default();
 
-        let created_data = self
-            .call_with_session(
-                "music.musicasset.PlaylistBaseRead",
-                "GetPlaylistByUin",
-                json!({ "uin": current.music_id.to_string() }),
-                credential,
-                &current,
-                None,
-            )
-            .await
-            .context("无法加载用户创建的 QQ 音乐歌单")?;
         let created = find_array_recursively(&created_data, &["v_playlist", "playlist"])
             .map(Vec::as_slice)
             .unwrap_or_default()
@@ -176,6 +181,23 @@ impl ProtocolClient {
             .filter_map(parse_created_playlist)
             .collect::<Vec<_>>();
 
+        let mut seen = HashSet::new();
+        let mut playlists = Vec::with_capacity(1 + created.len() + favorites.len());
+        seen.insert(liked.id.clone());
+        playlists.push(liked);
+        for playlist in created.into_iter().chain(favorites) {
+            if seen.insert(playlist.id.clone()) {
+                playlists.push(playlist);
+            }
+        }
+        Ok(playlists)
+    }
+
+    async fn favorite_playlists(
+        &self,
+        credential: &CredentialSession,
+        current: &QqCredential,
+    ) -> Result<Vec<UserPlaylist>> {
         let mut favorites = Vec::new();
         let mut offset = 0_u64;
         loop {
@@ -189,7 +211,7 @@ impl ProtocolClient {
                         "size": 100,
                     }),
                     credential,
-                    &current,
+                    current,
                     None,
                 )
                 .await
@@ -205,16 +227,7 @@ impl ProtocolClient {
             offset = offset.saturating_add(page.len() as u64);
         }
 
-        let mut seen = HashSet::new();
-        let mut playlists = Vec::with_capacity(1 + created.len() + favorites.len());
-        seen.insert(liked.id.clone());
-        playlists.push(liked);
-        for playlist in created.into_iter().chain(favorites) {
-            if seen.insert(playlist.id.clone()) {
-                playlists.push(playlist);
-            }
-        }
-        Ok(playlists)
+        Ok(favorites)
     }
 
     pub async fn recommended_playlists(
@@ -1037,6 +1050,30 @@ mod tests {
             assert!(available.metadata_allows_quality(quality));
             assert!(unknown.metadata_allows_quality(quality));
         }
+    }
+
+    #[test]
+    fn test_preferred_quality_from_metadata() {
+        let mut track = parse_track(&json!({
+            "mid": "song",
+            "title": "Song",
+            "file": { "size_flac": 30_000_000, "size_new": [0, 0, 0] }
+        }))
+        .unwrap();
+        // 缺失的 Hi-Res 大小不是零，不能因无损有缓存就提前降级。
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::Master),
+            Some(Quality::HiRes)
+        );
+        track.hi_res_size_bytes = Some(0);
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::Master),
+            Some(Quality::Lossless)
+        );
+        assert_eq!(
+            track.preferred_quality_from_metadata(Quality::High),
+            Some(Quality::High)
+        );
     }
 
     #[test]

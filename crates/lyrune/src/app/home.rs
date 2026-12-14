@@ -137,10 +137,10 @@ impl BrowserView {
             .map(|(index, playlist)| {
                 let cover = playlist_cover(&playlist, cover_size, px(14.), scale_factor, cx);
                 let title = playlist.title.clone();
-                let subtitle = if playlist.description.is_empty() {
+                let subtitle = if playlist.owner.is_empty() {
                     "为你推荐".to_owned()
                 } else {
-                    playlist.description.clone()
+                    playlist.owner.clone()
                 };
                 Button::new(format!("home-playlist-{index}"))
                     .ghost()

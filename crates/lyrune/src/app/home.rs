@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, InteractiveElementExt as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     scroll::ScrollableElement as _,
@@ -23,6 +23,7 @@ use crate::runtime::RUNTIME;
 #[derive(Default)]
 pub(super) struct HomePageState {
     pub(super) playlists: Vec<UserPlaylist>,
+    pub(super) scroll_handle: ScrollHandle,
     pub(super) loading: bool,
     pub(super) loaded: bool,
     pub(super) error: Option<String>,
@@ -311,9 +312,13 @@ impl BrowserView {
         ];
 
         div()
+            .id("home-page")
             .flex_1()
             .min_h_0()
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .lock_scroll_axis()
+            .track_scroll(&self.home.scroll_handle)
+            .vertical_scrollbar(&self.home.scroll_handle)
             .child(
                 v_flex()
                     .w_full()
@@ -426,6 +431,7 @@ impl BrowserView {
                         ),
                     ),
             )
+            .map(|area| gpui_base::ScrollBounce::new("home-wheel", &self.home.scroll_handle, area))
             .into_any_element()
     }
 }

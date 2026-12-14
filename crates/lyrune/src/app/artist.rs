@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, InteractiveElementExt as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     list::List,
@@ -27,6 +27,7 @@ use crate::runtime::RUNTIME;
 pub(super) struct ArtistPageState {
     pub(super) selected: Option<SearchArtist>,
     pub(super) resource: Option<SharedArtistResource>,
+    pub(super) scroll_handle: ScrollHandle,
     pub(super) album_scroll_offset: Pixels,
     pub(super) pending_album_scroll: bool,
     pub(super) pending_albums_sync: bool,
@@ -38,6 +39,7 @@ impl Default for ArtistPageState {
         Self {
             selected: None,
             resource: None,
+            scroll_handle: ScrollHandle::new(),
             album_scroll_offset: px(0.),
             pending_album_scroll: false,
             pending_albums_sync: true,
@@ -58,6 +60,7 @@ impl BrowserView {
             .artist(self.account.read(cx).id().unwrap_or(0), &artist.mid);
         let target = NavigationPage::Artist {
             artist,
+            scroll_offset: px(0.),
             resource: Some(resource),
         };
         let current = self.current_navigation_page(cx);
@@ -503,13 +506,21 @@ impl BrowserView {
                 .into_any_element()
         };
 
+        let area = div()
+            .id("artist-page")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .lock_scroll_axis()
+            .track_scroll(&self.artist.scroll_handle)
+            .vertical_scrollbar(&self.artist.scroll_handle);
         v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
             .bg(theme.background)
             .child(
-                div().flex_1().min_h_0().overflow_y_scrollbar().child(
+                area.child(
                     v_flex()
                         .w_full()
                         .child(self.render_artist_header(compact, narrow, scale_factor, cx))
@@ -602,7 +613,10 @@ impl BrowserView {
                                         .child(album_body),
                                 ),
                         ),
-                ),
+                )
+                .map(|area| {
+                    gpui_base::ScrollBounce::new("artist-wheel", &self.artist.scroll_handle, area)
+                }),
             )
             .into_any_element()
     }

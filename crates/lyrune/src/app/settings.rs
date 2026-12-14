@@ -156,6 +156,7 @@ impl SettingsInputs {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum SettingsAction {
     ColorTheme {
         theme: ColorTheme,
@@ -191,7 +192,7 @@ pub(super) enum SettingsAction {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SettingsTab {
+pub(super) enum SettingsTab {
     Appearance,
     Playback,
     Lyrics,
@@ -236,13 +237,13 @@ impl ShortcutAction {
 pub(super) struct SettingsPage {
     preferences: Entity<Preferences>,
     settings_inputs: SettingsInputs,
-    settings_scroll_handle: ScrollHandle,
-    tab: SettingsTab,
+    pub(super) settings_scroll_handle: ScrollHandle,
+    pub(super) tab: SettingsTab,
     shortcut_focus: FocusHandle,
     shortcut_recording: Option<(ShortcutAction, Subscription)>,
     shortcut_error: Option<(ShortcutAction, String)>,
-    pub(super) update_check_in_progress: bool,
-    _preferences_subscription: Subscription,
+    update_check_in_progress: Entity<bool>,
+    _subscriptions: [Subscription; 2],
     _input_subscriptions: Vec<Subscription>,
     #[cfg(test)]
     render_count: usize,
@@ -253,27 +254,36 @@ impl EventEmitter<SettingsAction> for SettingsPage {}
 impl SettingsPage {
     pub(super) fn new(
         preferences: Entity<Preferences>,
+        update_check_in_progress: Entity<bool>,
+        tab: SettingsTab,
+        scroll_offset: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let settings_inputs = preferences.update(cx, |preferences, cx| {
             SettingsInputs::new(&preferences.settings, window, cx)
         });
-        let subscription = cx.observe(&preferences, |_, _, cx| cx.notify());
-        Self {
+        let settings_scroll_handle = ScrollHandle::new();
+        settings_scroll_handle.set_offset(point(px(0.), scroll_offset));
+        let mut page = Self {
+            _subscriptions: [
+                cx.observe(&preferences, |_, _, cx| cx.notify()),
+                cx.observe(&update_check_in_progress, |_, _, cx| cx.notify()),
+            ],
             preferences,
             settings_inputs,
-            settings_scroll_handle: ScrollHandle::new(),
-            tab: SettingsTab::Appearance,
+            settings_scroll_handle,
+            tab,
             shortcut_focus: cx.focus_handle(),
             shortcut_recording: None,
             shortcut_error: None,
-            update_check_in_progress: false,
-            _preferences_subscription: subscription,
+            update_check_in_progress,
             _input_subscriptions: Vec::new(),
             #[cfg(test)]
             render_count: 0,
-        }
+        };
+        page.attach_window(window, cx);
+        page
     }
 
     pub(super) fn attach_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -608,6 +618,7 @@ impl Render for SettingsPage {
         let narrow = window.viewport_size().width < px(900.);
         let theme = cx.theme().clone();
         let tab = self.tab;
+        let update_check_in_progress = *self.update_check_in_progress.read(cx);
         let settings = &self.preferences.read(cx).settings;
         let font_field = |label: &'static str, detail: &'static str, input: &Entity<InputState>| {
             v_flex()
@@ -1265,7 +1276,7 @@ impl Render for SettingsPage {
                                         )
                                         .child(
                                             Button::new("check-updates-now")
-                                            .label(if self.update_check_in_progress {
+                                            .label(if update_check_in_progress {
                                                 "正在检查更新…"
                                             } else {
                                                 "立即检查更新"
@@ -1273,7 +1284,7 @@ impl Render for SettingsPage {
                                             .outline()
                                             .w_full()
                                             .h(px(38.))
-                                            .disabled(self.update_check_in_progress)
+                                            .disabled(update_check_in_progress)
                                             .on_click(cx.listener(|_, _, _, cx| {
                                                 cx.emit(SettingsAction::CheckUpdates)
                                             })),
@@ -1671,6 +1682,21 @@ mod tests {
     use crate::design::{AppFonts, ColorTheme};
     use crate::settings::{AppSettings, ShortcutAction, Shortcuts};
 
+    fn new_settings_page(
+        preferences: Entity<Preferences>,
+        window: &mut Window,
+        cx: &mut Context<SettingsPage>,
+    ) -> SettingsPage {
+        SettingsPage::new(
+            preferences,
+            cx.new(|_| false),
+            SettingsTab::Appearance,
+            px(0.),
+            window,
+            cx,
+        )
+    }
+
     struct TestSettingsPage {
         page: Entity<SettingsPage>,
         navigation: Option<Entity<NavigationView>>,
@@ -1729,11 +1755,7 @@ mod tests {
             TestSettingsPage {
                 window_focus: Some(window_focus),
                 navigation: Some(cx.new(|cx| NavigationView::new(account, search, cx))),
-                page: cx.new(|cx| {
-                    let mut page = SettingsPage::new(preferences, window, cx);
-                    page.attach_window(window, cx);
-                    page
-                }),
+                page: cx.new(|cx| new_settings_page(preferences, window, cx)),
             }
         });
         let page = host.read_with(cx, |host, _| host.page.clone());
@@ -1823,11 +1845,8 @@ mod tests {
             color_theme: ColorTheme::default(),
             writer: None,
         });
-        let (page, cx) = cx.add_window_view(|window, cx| {
-            let mut page = SettingsPage::new(preferences, window, cx);
-            page.attach_window(window, cx);
-            page
-        });
+        let (page, cx) =
+            cx.add_window_view(|window, cx| new_settings_page(preferences, window, cx));
         cx.simulate_resize(gpui::size(px(1080.), px(2400.)));
         let actions = Rc::new(std::cell::RefCell::new(Vec::new()));
         let received = actions.clone();
@@ -1924,11 +1943,8 @@ mod tests {
             color_theme: ColorTheme::default(),
             writer: None,
         });
-        let (page, cx) = cx.add_window_view(|window, cx| {
-            let mut page = SettingsPage::new(preferences, window, cx);
-            page.attach_window(window, cx);
-            page
-        });
+        let (page, cx) =
+            cx.add_window_view(|window, cx| new_settings_page(preferences, window, cx));
         cx.simulate_resize(gpui::size(px(1080.), px(3000.)));
         cx.update(|window, _| window.activate_window());
         page.update(cx, |page, cx| {
@@ -2015,7 +2031,7 @@ mod tests {
             writer: None,
         });
         let (host, cx) = cx.add_window_view(|window, cx| TestSettingsPage {
-            page: cx.new(|cx| SettingsPage::new(preferences.clone(), window, cx)),
+            page: cx.new(|cx| new_settings_page(preferences.clone(), window, cx)),
             navigation: None,
             window_focus: None,
         });

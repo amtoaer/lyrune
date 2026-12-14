@@ -2543,8 +2543,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-base"
-version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad#a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad"
+version = "1.0.0"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=e8ba603790af686b14a7e79ff0bbda1156ec79fd#e8ba603790af686b14a7e79ff0bbda1156ec79fd"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2553,10 +2553,9 @@ dependencies = [
  "data-url",
  "futures",
  "gpui",
- "gpui-macros",
+ "gpui-pre-macros",
  "gpui_sum_tree",
  "html5ever",
- "instant",
  "itertools 0.14.0",
  "jiff 1.1.1",
  "lsp-types",
@@ -2585,8 +2584,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-component"
-version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad#a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad"
+version = "1.0.0"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=e8ba603790af686b14a7e79ff0bbda1156ec79fd#e8ba603790af686b14a7e79ff0bbda1156ec79fd"
 dependencies = [
  "anyhow",
  "core-text",
@@ -2595,9 +2594,8 @@ dependencies = [
  "gpui-base",
  "gpui-component-macros",
  "gpui-kit-assets",
- "gpui-macros",
+ "gpui-pre-macros",
  "gpui_sum_tree",
- "instant",
  "itertools 0.14.0",
  "jiff 1.1.1",
  "log",
@@ -2623,16 +2621,18 @@ dependencies = [
  "smallvec",
  "smol",
  "tracing",
+ "unicode-bidi",
  "unicode-segmentation",
  "unicode-width",
  "uuid",
+ "web-time",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "gpui-component-macros"
-version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad#a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad"
+version = "1.0.0"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=e8ba603790af686b14a7e79ff0bbda1156ec79fd#e8ba603790af686b14a7e79ff0bbda1156ec79fd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2642,8 +2642,8 @@ dependencies = [
 
 [[package]]
 name = "gpui-kit-assets"
-version = "0.13.0"
-source = "git+https://github.com/amtoaer/gpui-kit?rev=a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad#a7b3c52e2d9ec410cd45bd7ac9afbfb84b141bad"
+version = "1.0.0"
+source = "git+https://github.com/amtoaer/gpui-kit?rev=e8ba603790af686b14a7e79ff0bbda1156ec79fd#e8ba603790af686b14a7e79ff0bbda1156ec79fd"
 dependencies = [
  "anyhow",
  "gpui",
@@ -2660,6 +2660,19 @@ version = "0.3.0"
 source = "git+https://github.com/amtoaer/gpui?rev=58c07bc088e8c88fd5dc7b225318df5051081861#58c07bc088e8c88fd5dc7b225318df5051081861"
 dependencies = [
  "heck 0.5.0",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "gpui-pre-macros"
+version = "0.3.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75d0e322cf805ccb7863004917281eb636dbf56d5645a3367cf384dd4f494f7c"
+dependencies = [
+ "heck 0.5.0",
+ "proc-macro-crate",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -3580,18 +3593,6 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding 0.4.2",
  "hybrid-array",
-]
-
-[[package]]
-name = "instant"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
-dependencies = [
- "cfg-if",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]

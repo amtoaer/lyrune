@@ -1,0 +1,28 @@
+[package]
+name = "lyrune-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+directories.workspace = true
+futures-util.workspace = true
+hashbrown.workspace = true
+lyrune-api.workspace = true
+lyrune-decrypt.workspace = true
+reqwest.workspace = true
+rodio.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+stream-download.workspace = true
+symphonia.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+xxhash-rust.workspace = true
+
+[dev-dependencies]
+rand.workspace = true

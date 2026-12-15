@@ -12,10 +12,10 @@ use gpui_component::{
     ActiveTheme as _, StyledExt as _,
     slider::{SliderEvent, SliderState},
 };
+use lyrune_audio::AudioPlayer;
 
 use super::animation::frame_is_due;
 use super::progress_fraction;
-use crate::player::AudioPlayer;
 use crate::settings::FrameRate;
 
 pub(super) const EDGE_TIME_LABEL_OFFSET: f32 = 27.;

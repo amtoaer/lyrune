@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/lyrune", "crates/lyrune-api", "crates/lyrune-decrypt"]
+members = [
+    "crates/lyrune",
+    "crates/lyrune-api",
+    "crates/lyrune-audio",
+    "crates/lyrune-decrypt",
+    "crates/lyrune-lyrics",
+]
 default-members = ["crates/lyrune"]
 resolver = "2"
 
@@ -42,7 +48,9 @@ keyring = "4.2.0"
 ksni = { version = "0.3.7", features = ["blocking"] }
 lru = "0.18.5"
 lyrune-api = { path = "crates/lyrune-api" }
+lyrune-audio = { path = "crates/lyrune-audio" }
 lyrune-decrypt = { path = "crates/lyrune-decrypt" }
+lyrune-lyrics = { path = "crates/lyrune-lyrics" }
 md-5 = "0.11"
 mpris-server = { version = "0.10.0", default-features = false, features = ["tokio"] }
 palette = { version = "0.7.7", default-features = false, features = ["std"] }

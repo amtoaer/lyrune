@@ -15,6 +15,17 @@ use crate::{CredentialSession, PlaybackOption, Quality, Track};
 
 const EVKEY_API_URL: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 
+const ENCRYPTED_FORMATS: [(Quality, &str, &str); 8] = [
+    (Quality::Master, "AIM0", ".mflac"),
+    (Quality::AtmosStereo, "Q0M0", ".mflac"),
+    (Quality::AtmosSurround, "Q0M1", ".mflac"),
+    (Quality::Lossless, "F0M0", ".mflac"),
+    (Quality::Lossless, "O8M1", ".mgg"),
+    (Quality::Lossless, "O8M0", ".mgg"),
+    (Quality::High, "O6M0", ".mgg"),
+    (Quality::Standard, "O4M0", ".mgg"),
+];
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct PlaybackEntry {
@@ -66,21 +77,20 @@ impl ProtocolClient {
         qualities: &[Quality],
     ) -> Result<Vec<PlaybackOption>> {
         let current = credential.ensure_fresh().await?;
-        let requests = qualities
+        let requested = qualities
             .iter()
             .copied()
             .filter(|quality| track.metadata_allows_quality(*quality))
-            .map(|quality| (quality, playback_filename(track, quality)))
             .collect::<Vec<_>>();
-        if requests.is_empty() {
+        if requested.is_empty() {
             return Ok(Vec::new());
         }
-        let filenames = requests
+        let filenames = requested
             .iter()
-            .map(|(_, filename)| filename.clone())
+            .map(|&quality| playback_filename(track, quality))
             .collect::<Vec<_>>();
-        let song_mid = vec![track.mid.clone(); requests.len()];
-        let song_type = vec![track.song_type; requests.len()];
+        let song_mid = vec![track.mid.as_str(); requested.len()];
+        let song_type = vec![track.song_type; requested.len()];
         let data = self
             .call_with_session(
                 "music.vkey.GetVkey",
@@ -119,18 +129,16 @@ impl ProtocolClient {
                     .purl
                     .flatten()
                     .filter(|purl| !purl.trim().is_empty())?;
-                let quality = requests
+                let quality = requested
                     .iter()
-                    .map(|(quality, _)| *quality)
+                    .copied()
                     .find(|quality| playback_path_matches_quality(&purl, *quality))?;
                 seen.insert(quality).then_some(())?;
-                let mut urls = playback_urls(&domains, &purl);
-                let url = urls.first()?.clone();
-                let fallback_urls = urls.drain(1..).collect();
+                let mut urls = playback_urls(&domains, &purl).into_iter();
                 Some(PlaybackOption {
                     quality,
-                    url,
-                    fallback_urls,
+                    url: urls.next()?,
+                    fallback_urls: urls.collect(),
                     encrypted: false,
                     ekey: None,
                 })
@@ -145,31 +153,18 @@ impl ProtocolClient {
     ) -> Result<Vec<PlaybackOption>> {
         let current = credential.ensure_fresh().await?;
         let media_mid = track.media_mid.as_deref().unwrap_or(&track.mid);
-        let candidates = [
-            (Quality::Master, "AIM0", ".mflac"),
-            (Quality::AtmosStereo, "Q0M0", ".mflac"),
-            (Quality::AtmosSurround, "Q0M1", ".mflac"),
-            (Quality::Lossless, "F0M0", ".mflac"),
-            (Quality::Lossless, "O8M1", ".mgg"),
-            (Quality::Lossless, "O8M0", ".mgg"),
-            (Quality::High, "O6M0", ".mgg"),
-            (Quality::Standard, "O4M0", ".mgg"),
-        ];
-        let requests = candidates
+        let filename = ENCRYPTED_FORMATS
             .into_iter()
             .filter(|(quality, _, _)| track.metadata_allows_quality(*quality))
-            .collect::<Vec<_>>();
-        if requests.is_empty() {
-            return Ok(Vec::new());
-        }
-        let filename = requests
-            .iter()
             .map(|(_, prefix, extension)| format!("{prefix}{media_mid}{extension}"))
             .collect::<Vec<_>>();
         let count = filename.len();
+        if count == 0 {
+            return Ok(Vec::new());
+        }
         let body = json!({
             "comm": {
-                "authst": current.music_key.clone(),
+                "authst": current.music_key,
                 "ct": "19",
                 "cv": "1859",
                 "uin": current.music_id.to_string(),
@@ -249,13 +244,11 @@ impl ProtocolClient {
                     return None;
                 }
                 let ekey = entry.ekey.filter(|value| !value.is_empty())?;
-                let mut urls = playback_urls(&domains, &purl);
-                let url = urls.first()?.clone();
-                let fallback_urls = urls.drain(1..).collect();
+                let mut urls = playback_urls(&domains, &purl).into_iter();
                 Some(PlaybackOption {
                     quality,
-                    url,
-                    fallback_urls,
+                    url: urls.next()?,
+                    fallback_urls: urls.collect(),
                     encrypted: true,
                     ekey: Some(ekey),
                 })
@@ -272,40 +265,27 @@ pub(super) fn playback_filename(track: &Track, quality: Quality) -> String {
     }
 }
 
-fn playback_path_matches_quality(path: &str, quality: Quality) -> bool {
-    let filename = path
-        .split('?')
+fn path_filename(path: &str) -> &str {
+    path.split('?')
         .next()
         .unwrap_or(path)
         .trim_end_matches('/')
         .rsplit('/')
         .next()
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn playback_path_matches_quality(path: &str, quality: Quality) -> bool {
+    let filename = path_filename(path);
     let (prefix, extension) = quality.file_parts();
     filename.starts_with(prefix) && filename.ends_with(extension)
 }
 
 fn encrypted_path_quality(path: &str) -> Option<Quality> {
-    let filename = path
-        .split('?')
-        .next()
-        .unwrap_or(path)
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or_default();
-    [
-        ("AIM0", Quality::Master),
-        ("Q0M0", Quality::AtmosStereo),
-        ("Q0M1", Quality::AtmosSurround),
-        ("F0M0", Quality::Lossless),
-        ("O8M1", Quality::Lossless),
-        ("O8M0", Quality::Lossless),
-        ("O6M0", Quality::High),
-        ("O4M0", Quality::Standard),
-    ]
-    .into_iter()
-    .find_map(|(prefix, quality)| filename.starts_with(prefix).then_some(quality))
+    let filename = path_filename(path);
+    ENCRYPTED_FORMATS
+        .iter()
+        .find_map(|&(quality, prefix, _)| filename.starts_with(prefix).then_some(quality))
 }
 
 fn playback_entry_succeeded(entry: &PlaybackEntry) -> bool {
@@ -350,5 +330,13 @@ mod tests {
             "https://example.test/M500song.mp3?vkey=opaque",
             Quality::HiRes
         ));
+        assert_eq!(
+            encrypted_path_quality("/O8M1song.mgg?vkey=opaque"),
+            Some(Quality::Lossless)
+        );
+        assert_eq!(
+            encrypted_path_quality("Q0M1song.mflac"),
+            Some(Quality::AtmosSurround)
+        );
     }
 }

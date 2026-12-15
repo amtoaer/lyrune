@@ -5,14 +5,14 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::playback::Playback;
 use gpui::{Context, WeakEntity};
 use hashbrown::HashMap;
 use lru::LruCache;
 use lyrune_api::{CredentialSession, ProtocolClient, Track};
+use lyrune_lyrics::{ParsedLyrics, parse_lyrics};
 use tokio::sync::mpsc;
 
-use super::lyrics::{ParsedLyrics, parse_lyrics};
+use super::playback::Playback;
 use super::unix_timestamp_secs;
 use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
@@ -65,47 +65,48 @@ impl LyricsCache {
         true
     }
 
-    fn apply(&mut self, mid: &str, event: LyricLoadEvent, is_current: bool) {
+    fn apply(&mut self, mid: &str, event: LyricLoadEvent, is_current: bool) -> bool {
         match event {
             LyricLoadEvent::Disk { lyrics, fresh } => {
                 self.errors.pop(mid);
                 self.adopt(mid, lyrics);
-                if fresh {
-                    self.loading.remove(mid);
+                if !fresh {
+                    return false;
                 }
             }
-            LyricLoadEvent::Network(result) => {
-                self.loading.remove(mid);
-                match result {
-                    Ok(lyrics) => {
-                        self.errors.pop(mid);
-                        // 当前曲的时间轴保持不变；后台刷新期间缓存也可能已被淘汰。
-                        if is_current && let Some(cached) = self.adopted.get_mut(mid) {
-                            if cached.parsed == lyrics.parsed {
-                                cached.fetched_at_secs = lyrics.fetched_at_secs;
-                                self.pending.remove(mid);
-                            } else {
-                                self.pending.insert(mid.to_owned(), lyrics);
-                            }
+            LyricLoadEvent::Network(result) => match result {
+                Ok(lyrics) => {
+                    self.errors.pop(mid);
+                    // 当前曲的时间轴保持不变；后台刷新期间缓存也可能已被淘汰。
+                    if is_current && let Some(cached) = self.adopted.get_mut(mid) {
+                        if cached.parsed == lyrics.parsed {
+                            cached.fetched_at_secs = lyrics.fetched_at_secs;
+                            self.pending.remove(mid);
                         } else {
-                            self.adopt(mid, lyrics);
+                            self.pending.insert(mid.to_owned(), lyrics);
                         }
-                    }
-                    Err(error) if !self.adopted.contains(mid) => {
-                        self.errors.put(mid.to_owned(), format!("{error:#}"));
-                    }
-                    Err(_) => {
-                        self.errors.pop(mid);
+                    } else {
+                        self.adopt(mid, lyrics);
                     }
                 }
-            }
+                Err(error) if !self.adopted.contains(mid) => {
+                    self.errors.put(mid.to_owned(), format!("{error:#}"));
+                }
+                Err(_) => {
+                    self.errors.pop(mid);
+                }
+            },
+            LyricLoadEvent::Interrupted => {}
         }
+        self.loading.remove(mid);
+        true
     }
 }
 
 enum LyricLoadEvent {
     Disk { lyrics: MemoryLyrics, fresh: bool },
     Network(anyhow::Result<MemoryLyrics>),
+    Interrupted,
 }
 
 impl LyricsCache {
@@ -118,37 +119,39 @@ impl LyricsCache {
         playback: WeakEntity<Playback>,
         cx: &mut Context<Self>,
     ) {
-        let mid = track.mid.clone();
+        let mid = &track.mid;
         if mid.is_empty() {
             return;
         }
 
-        if !current_is_same_track && self.adopt_pending(&mid) {
+        if !current_is_same_track && self.adopt_pending(mid) {
             cx.notify();
         }
-        let cached = self.adopted.get(&mid);
-        if self
-            .pending
-            .get(&mid)
-            .is_some_and(|lyrics| current_is_same_track && lyrics.is_fresh(unix_timestamp_secs()))
-            || cached.is_some_and(|lyrics| lyrics.is_fresh(unix_timestamp_secs()))
+        let cached = self.adopted.get(mid);
+        let now = unix_timestamp_secs();
+        if cached.is_some_and(|lyrics| lyrics.is_fresh(now))
+            || current_is_same_track
+                && self
+                    .pending
+                    .get(mid)
+                    .is_some_and(|lyrics| lyrics.is_fresh(now))
             || !self.loading.insert(mid.clone())
         {
             return;
         }
 
         let had_cached = cached.is_some();
-        self.errors.pop(&mid);
+        self.errors.pop(mid);
         cx.notify();
 
         let disk_cache = self.disk.clone();
         let (sender, mut receiver) = mpsc::channel(2);
-        let worker_mid = mid.clone();
+        let mid = mid.clone();
         drop(RUNTIME.spawn(async move {
             // 先显示磁盘缓存；过期缓存也可用，网络失败时仍保留已有歌词。
             if !had_cached
                 && let Some(cache) = disk_cache.as_ref()
-                && let Ok(Some(cached)) = cache.load(&worker_mid).await
+                && let Ok(Some(cached)) = cache.load(&track.mid).await
             {
                 let fresh = cached.is_fresh(unix_timestamp_secs(), LYRIC_CACHE_TTL);
                 let lyrics = MemoryLyrics {
@@ -192,33 +195,27 @@ impl LyricsCache {
         }));
 
         cx.spawn(async move |this, cx| {
-            while let Some(event) = receiver.recv().await {
-                if this
-                    .update(cx, |this, cx| {
-                        // 页面和歌词缓存都可能比请求活得更久；是否正在播放以播放实体为准。
-                        let is_current = playback
-                            .read_with(cx, |playback, _| {
-                                playback.state.track().is_some_and(|track| {
-                                    this.adopted.promote(&track.mid);
-                                    this.errors.promote(&track.mid);
-                                    track.mid == mid
-                                })
+            loop {
+                let event = receiver.recv().await.unwrap_or(LyricLoadEvent::Interrupted);
+                let finished = this.update(cx, |this, cx| {
+                    // 页面和歌词缓存都可能比请求活得更久；是否正在播放以播放实体为准。
+                    let is_current = playback
+                        .read_with(cx, |playback, _| {
+                            playback.state.track().is_some_and(|track| {
+                                this.adopted.promote(&track.mid);
+                                this.errors.promote(&track.mid);
+                                track.mid == mid
                             })
-                            .unwrap_or(false);
-                        this.apply(&mid, event, is_current);
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+                        })
+                        .unwrap_or(false);
+                    let finished = this.apply(&mid, event, is_current);
+                    cx.notify();
+                    finished
+                });
+                if finished.unwrap_or(true) {
                     break;
                 }
             }
-            let _ = this.update(cx, |this, cx| {
-                // 保留原通道结束规则：只清理尚无内容的请求；不能把磁盘/网络两阶段改成统一 finally。
-                if !this.adopted.contains(&mid) && this.loading.remove(&mid) {
-                    cx.notify();
-                }
-            });
         })
         .detach();
     }
@@ -276,6 +273,24 @@ mod tests {
         assert!(cache.adopt_pending("song"));
         assert_eq!(cache.adopted.peek("song").unwrap().parsed, changed.parsed);
         assert!(!cache.adopt_pending("song"));
+    }
+
+    #[test]
+    fn test_interrupted_lyric_refresh() {
+        let mut cache = LyricsCache::new(None);
+        cache.loading.insert("song".to_owned());
+        let old = cached("[00:01.00]old", 1);
+        let disk = LyricLoadEvent::Disk {
+            lyrics: old.clone(),
+            fresh: false,
+        };
+        assert!(!cache.apply("song", disk, true));
+        assert!(cache.apply("song", LyricLoadEvent::Interrupted, true));
+        assert!(Arc::ptr_eq(
+            &cache.adopted.peek("song").unwrap().parsed,
+            &old.parsed
+        ));
+        assert!(cache.loading.insert("song".to_owned()));
     }
 
     #[test]

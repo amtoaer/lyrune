@@ -14,10 +14,10 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::Quality;
+use lyrune_audio::audio_cache_limit_bytes;
 
 use super::preferences::Preferences;
 use super::{LyruneView, bind_shortcuts, home_content_width, page_horizontal_padding};
-use crate::cache::audio_cache_limit_bytes;
 use crate::design::{self, ColorTheme};
 use crate::settings::{
     AppSettings, ColorThemeMode, FrameRate, HomeEntry, MAX_IMAGE_CACHE_CAPACITY,

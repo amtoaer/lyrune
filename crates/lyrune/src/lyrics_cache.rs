@@ -6,9 +6,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use directories::ProjectDirs;
 use lyrune_api::LyricResult;
+use lyrune_audio::cache_key;
 use serde::{Deserialize, Serialize};
-
-use crate::cache::cache_key;
 
 const CACHE_SCHEMA_VERSION: u32 = 1;
 const CACHE_DIRECTORY: &str = "lyrics-v1";

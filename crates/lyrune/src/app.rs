@@ -7,7 +7,6 @@ mod artist;
 mod browser;
 mod charts;
 mod home;
-mod lyrics;
 mod lyrics_loading;
 mod lyrics_view;
 mod navigation;
@@ -38,6 +37,7 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::{ProtocolClient, Track};
+use lyrune_audio::{AudioCache, AudioPlayer, audio_cache_limit_bytes};
 
 use self::{
     account::{Account, AccountEvent, AccountState},
@@ -53,12 +53,10 @@ use self::{
     progress_view::{EDGE_TIME_LABEL_OFFSET, PlaybackProgressView, SeekTo},
     settings::SettingsAction,
 };
-use crate::cache::{AudioCache, audio_cache_limit_bytes};
 use crate::design::AppFonts;
 use crate::http::CachedImageCache;
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
-use crate::player::AudioPlayer;
 use crate::runtime::RUNTIME;
 use crate::settings::{
     AppSettings, CdnCacheStore, PersistedWindowSize, ShortcutAction, Shortcuts, WindowDecoration,
@@ -827,15 +825,19 @@ impl LyruneView {
     ) {
         let track = self.displayed_track.as_deref();
         let mid = track.map(|track| track.mid.clone()).unwrap_or_default();
-        let content = if let Some(lyrics) = self.lyrics.read(cx).adopted.peek(&mid) {
+        let cache = self.lyrics.read(cx);
+        let content = if let Some(lyrics) = cache.adopted.peek(&mid) {
             LyricsContent::Ready(lyrics.parsed.clone())
-        } else if self.lyrics.read(cx).loading.contains(&mid) {
+        } else if cache.loading.contains(&mid) {
             LyricsContent::Loading
-        } else if let Some(error) = self.lyrics.read(cx).errors.peek(&mid) {
+        } else if let Some(error) = cache.errors.peek(&mid) {
             LyricsContent::Error(error.clone())
         } else {
             LyricsContent::Unloaded
         };
+        let preferences = self.preferences.read(cx);
+        let settings = &preferences.settings;
+        let playback = &self.playback.read(cx).state;
         let input = LyricsInput {
             mid,
             cover_url: track.and_then(|track| track.cover_url.clone()),
@@ -843,27 +845,19 @@ impl LyruneView {
             preload_cover_url,
             duration: track.map(|track| Duration::from_secs(track.duration_seconds)),
             content,
-            font: self.preferences.read(cx).fonts.lyrics.clone(),
-            font_scale: self.preferences.read(cx).settings.lyric_font_scale,
-            line_spacing: self.preferences.read(cx).settings.lyric_line_spacing,
-            glow_percent: self.preferences.read(cx).settings.lyric_glow_percent,
-            background_blur_percent: self
-                .preferences
-                .read(cx)
-                .settings
-                .lyric_background_blur_percent,
-            highlight_frame_rate: self
-                .preferences
-                .read(cx)
-                .settings
-                .lyric_highlight_frame_rate,
-            scroll_frame_rate: self.preferences.read(cx).settings.lyric_scroll_frame_rate,
+            font: preferences.fonts.lyrics.clone(),
+            font_scale: settings.lyric_font_scale,
+            line_spacing: settings.lyric_line_spacing,
+            glow_percent: settings.lyric_glow_percent,
+            background_blur_percent: settings.lyric_background_blur_percent,
+            highlight_frame_rate: settings.lyric_highlight_frame_rate,
+            scroll_frame_rate: settings.lyric_scroll_frame_rate,
             waiting,
-            advancing: !waiting && self.playback.read(cx).state.is_advancing(),
+            advancing: !waiting && playback.is_advancing(),
             expanded: self.cover_backdrop_expanded,
             visible: self.cover_backdrop_visible,
         };
-        let position = self.playback.read(cx).state.position;
+        let position = playback.position;
         self.lyrics_view
             .update(cx, |view, cx| view.set_input(input, position, cx));
     }

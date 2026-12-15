@@ -18,7 +18,7 @@ pub struct PreparedPlayback {
 }
 
 impl PreparedPlayback {
-    pub async fn prepare(
+    pub(crate) async fn prepare(
         stream: PreparedStream,
         resume_at: Duration,
         cancel: &CancellationToken,
@@ -34,7 +34,7 @@ impl PreparedPlayback {
         result.context("音频解码准备任务异常退出")?
     }
 
-    pub fn invalid_audio(error: &anyhow::Error) -> bool {
+    pub(crate) fn invalid_audio(error: &anyhow::Error) -> bool {
         matches!(
             error.downcast_ref::<DecoderError>(),
             Some(

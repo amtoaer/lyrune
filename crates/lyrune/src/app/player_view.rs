@@ -13,6 +13,7 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::{Quality, SearchAlbum, SearchArtist, Track};
+use smallvec::SmallVec;
 
 use super::progress_view::{PlaybackProgressView, ProgressInput};
 use super::{LyruneView, PLAYER_BAR_HEIGHT};
@@ -27,7 +28,7 @@ pub(super) struct PlayerInput {
     pub(super) liked: Option<bool>,
     pub(super) cover: Option<Arc<RenderImage>>,
     pub(super) active_quality: Quality,
-    pub(super) available_qualities: Vec<Quality>,
+    pub(super) available_qualities: SmallVec<[Quality; Quality::ALL.len()]>,
     pub(super) loading_qualities: bool,
     pub(super) loading: bool,
     pub(super) show_pause: bool,
@@ -104,7 +105,7 @@ impl PlayerControlsView {
                 liked: None,
                 cover: None,
                 active_quality: quality,
-                available_qualities: Vec::new(),
+                available_qualities: SmallVec::new(),
                 loading_qualities: false,
                 loading: false,
                 show_pause: false,
@@ -989,49 +990,40 @@ impl LyruneView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let state = &self.playback.read(cx).state;
+        let preferences = self.preferences.read(cx);
         let track = self.displayed_track.clone();
-        let has_track = track.is_some();
-        let input = ProgressInput {
+        let advancing = state.is_advancing();
+        let progress_input = ProgressInput {
             duration: track
                 .as_ref()
                 .map(|track| Duration::from_secs(track.duration_seconds)),
-            interactive: !waiting
-                && has_track
-                && self.playback.read(cx).state.started
-                && self.playback.read(cx).state.load.track.is_none(),
-            advancing: !waiting && self.playback.read(cx).state.is_advancing(),
-            frame_rate: self.preferences.read(cx).settings.progress_frame_rate,
-            font: self.preferences.read(cx).fonts.monospace.clone(),
+            interactive: !waiting && track.is_some() && state.started && state.load.track.is_none(),
+            advancing: !waiting && advancing,
+            frame_rate: preferences.settings.progress_frame_rate,
+            font: preferences.fonts.monospace.clone(),
             foreground,
         };
         let position = if waiting {
             self.progress.read(cx).position()
         } else {
-            self.playback.read(cx).state.position
+            state.position
         };
-        self.progress.update(cx, |progress, cx| {
-            progress.set_input(input, position, window, cx)
-        });
-
         let input = PlayerInput {
             cover,
             liked: track
                 .as_ref()
                 .and_then(|track| self.browser.read(cx).liked_tracks.get(&track.mid))
                 .copied(),
-            active_quality: self.playback.read(cx).state.active_quality,
-            available_qualities: self.playback.read(cx).state.available_qualities.clone(),
-            loading_qualities: self.playback.read(cx).state.load.loading_qualities,
-            loading: waiting || self.playback.read(cx).state.load.track.is_some(),
-            show_pause: if self.playback.read(cx).state.load.track.is_some() {
-                self.playback.read(cx).state.load.autoplay
-            } else {
-                self.playback.read(cx).state.is_advancing()
-            },
-            queue_empty: self
-                .playback
-                .read(cx)
-                .state
+            active_quality: state.active_quality,
+            available_qualities: SmallVec::from_slice(&state.available_qualities),
+            loading_qualities: state.load.loading_qualities,
+            loading: waiting || state.load.track.is_some(),
+            show_pause: state
+                .load
+                .track
+                .map_or(advancing, |loading| loading.autoplay),
+            queue_empty: state
                 .queue
                 .as_ref()
                 .is_none_or(|queue| queue.tracks.is_empty()),
@@ -1043,13 +1035,16 @@ impl LyruneView {
                 .delegate()
                 .tracks()
                 .is_empty(),
-            shuffle: self.playback.read(cx).state.shuffle,
-            repeat_mode: self.playback.read(cx).state.repeat_mode,
-            volume: self.preferences.read(cx).settings.volume,
-            color_theme: self.preferences.read(cx).color_theme,
+            shuffle: state.shuffle,
+            repeat_mode: state.repeat_mode,
+            volume: preferences.settings.volume,
+            color_theme: preferences.color_theme,
             expanded: self.cover_backdrop_expanded,
             quality_menu_open: self.quality_menu_open,
         };
+        self.progress.update(cx, |progress, cx| {
+            progress.set_input(progress_input, position, window, cx)
+        });
         self.player_controls
             .update(cx, |view, cx| view.set_input(track, input, cx));
         let queue_version = self.playback.read(cx).state.queue_version;
@@ -1259,7 +1254,7 @@ mod tests {
                 }))
                 .unwrap(),
             ));
-            view.input.available_qualities = vec![Quality::High];
+            view.input.available_qualities.push(Quality::High);
             view
         });
         let hovers = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

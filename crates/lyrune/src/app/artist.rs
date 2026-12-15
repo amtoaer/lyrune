@@ -14,6 +14,7 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::{SearchAlbum, SearchArtist, Track};
+use lyrune_audio::AudioPlayer;
 
 use super::browser::BrowserView;
 use super::navigation::{MainContent, NavigationPage, SharedArtistResource, lock_resource};
@@ -21,7 +22,6 @@ use super::{ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, page_horizontal_padding};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::{SearchCard, card_grid_dimensions};
-use crate::player::AudioPlayer;
 use crate::runtime::RUNTIME;
 
 pub(super) struct ArtistPageState {
@@ -413,7 +413,10 @@ impl BrowserView {
                 |resource| {
                     let state = lock_resource(resource);
                     (
-                        state.songs.clone(),
+                        state.songs.as_ref().map(|page| {
+                            let visible = (ARTIST_PAGE_SIZE as usize).min(page.items.len());
+                            page.items[..visible].to_vec()
+                        }),
                         state.songs_loading,
                         state.song_error.clone(),
                         state.albums.as_ref().map(|page| {
@@ -455,9 +458,8 @@ impl BrowserView {
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_songs(cx))),
                 )
                 .into_any_element()
-        } else if let Some(songs) = songs.filter(|page| !page.items.is_empty()) {
-            let visible = (ARTIST_PAGE_SIZE as usize).min(songs.items.len());
-            self.render_artist_song_table(songs.items[..visible].to_vec(), cx)
+        } else if let Some(songs) = songs.filter(|songs| !songs.is_empty()) {
+            self.render_artist_song_table(songs, cx)
         } else {
             h_flex()
                 .h(px(72.))
@@ -829,14 +831,7 @@ impl BrowserView {
             .audio
             .as_deref()
             .is_some_and(AudioPlayer::is_playing);
-        let (playing_index, loading_index) =
-            playback.state.queue.as_ref().map_or((None, None), |queue| {
-                queue.playback_indices_in(
-                    &songs,
-                    playback.state.current_track,
-                    playback.state.load.track,
-                )
-            });
+        let (playing_index, loading_index) = playback.state.playback_indices_in(&songs);
         self.artist_song_table.update(cx, |table, cx| {
             if sync_results {
                 table.delegate_mut().set_tracks(songs, false, false);

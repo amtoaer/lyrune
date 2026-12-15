@@ -13,9 +13,9 @@ use gpui::{
     ImageCacheItem, ImageSource, Pixels, RenderImage, Resource, Task, Window, hash,
 };
 use lru::LruCache;
+use lyrune_audio::cache_key;
 use palette::{FromColor, IsWithinBounds, LinSrgb, Oklab, Srgb, convert::FromColorUnclamped};
 
-use crate::cache::cache_key;
 use crate::runtime::RUNTIME;
 use crate::settings::DEFAULT_LYRIC_GLOW_PERCENT;
 
@@ -669,9 +669,8 @@ mod tests {
                 let key = hash(&source);
                 img(move |window: &mut Window, cx: &mut App| {
                     blurred_cover(source.clone(), window, cx).map(|result| {
-                        result.map(|cover| {
-                            images.borrow_mut().insert(key, Arc::downgrade(&cover));
-                            cover
+                        result.inspect(|cover| {
+                            images.borrow_mut().insert(key, Arc::downgrade(cover));
                         })
                     })
                 })

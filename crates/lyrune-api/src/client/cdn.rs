@@ -137,7 +137,7 @@ impl ProtocolClient {
                 "music.audioCdnDispatch.cdnDispatch",
                 "GetCdnDispatch",
                 json!({
-                    "guid": previous.client_guid.clone(),
+                    "guid": previous.client_guid,
                     "uid": "0",
                     "use_new_domain": 1,
                     "use_ipv6": 1,
@@ -314,9 +314,8 @@ pub(super) fn append_unique_domain(domains: &mut Vec<String>, domain: &str) {
 }
 
 pub(super) fn playback_urls(domains: &[String], path: &str) -> Vec<String> {
-    let mut urls = Vec::new();
-    let absolute =
-        (path.starts_with("http://") || path.starts_with("https://")).then(|| path.to_owned());
+    let mut urls = Vec::with_capacity(domains.len() + 1);
+    let absolute = (path.starts_with("http://") || path.starts_with("https://")).then_some(path);
     let path = playback_path_and_query(path);
     for domain in domains {
         let url = playback_url(domain, &path);
@@ -325,9 +324,9 @@ pub(super) fn playback_urls(domains: &[String], path: &str) -> Vec<String> {
         }
     }
     if let Some(absolute) = absolute
-        && !urls.contains(&absolute)
+        && !urls.iter().any(|url| url == absolute)
     {
-        urls.push(absolute);
+        urls.push(absolute.to_owned());
     }
     urls
 }

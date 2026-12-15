@@ -1,45 +1,45 @@
 //! LRC/QRC 解析及翻译、注音对齐；不读取缓存，也不参与 GPUI 的排版和动画。
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::time::Duration;
 
-use gpui::SharedString;
 use quick_xml::{Reader, escape::unescape, events::Event};
 use wana_kana::{ConvertJapanese as _, IsJapaneseStr as _};
 
 const TRANSLATION_ALIGNMENT_TOLERANCE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct LyricWord {
+pub struct LyricWord {
     // 范围以 UTF-8 字节计数，供原文切片和 GPUI TextRun 使用，不能当作字符下标。
-    pub(super) range: Range<usize>,
-    pub(super) start: Duration,
-    pub(super) end: Duration,
-    pub(super) ruby: Option<SharedString>,
+    pub range: Range<usize>,
+    pub start: Duration,
+    pub end: Duration,
+    pub ruby: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct LyricLine {
-    pub(super) start: Duration,
-    pub(super) text: String,
-    pub(super) words: Vec<LyricWord>,
-    pub(super) translation: Option<String>,
+pub struct LyricLine {
+    pub start: Duration,
+    pub text: String,
+    pub words: Vec<LyricWord>,
+    pub translation: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct ParsedLyrics {
-    pub(super) lines: Vec<LyricLine>,
+pub struct ParsedLyrics {
+    pub lines: Vec<LyricLine>,
 }
 
 impl ParsedLyrics {
-    pub(super) fn active_index(&self, position: Duration) -> Option<usize> {
+    pub fn active_index(&self, position: Duration) -> Option<usize> {
         self.lines
             .partition_point(|line| line.start <= position)
             .checked_sub(1)
     }
 }
 
-pub(super) fn parse_lyrics(
+pub fn parse_lyrics(
     original: &str,
     translated: Option<&str>,
     romanized: Option<&str>,
@@ -82,15 +82,18 @@ fn align_lyric_lines(
 
     let mut search_from = 0;
     for line in original {
+        let earliest = line.start.saturating_sub(TRANSLATION_ALIGNMENT_TOLERANCE);
+        let latest = line.start.saturating_add(TRANSLATION_ALIGNMENT_TOLERANCE);
+        while search_from < auxiliary.len() && auxiliary[search_from].start < earliest {
+            search_from += 1;
+        }
+        if search_from == auxiliary.len() {
+            break;
+        }
         let Some((offset, auxiliary)) = auxiliary[search_from..]
             .iter()
             .enumerate()
-            .take_while(|(_, auxiliary)| {
-                auxiliary.start <= line.start.saturating_add(TRANSLATION_ALIGNMENT_TOLERANCE)
-            })
-            .filter(|(_, auxiliary)| {
-                line.start.abs_diff(auxiliary.start) <= TRANSLATION_ALIGNMENT_TOLERANCE
-            })
+            .take_while(|(_, auxiliary)| auxiliary.start <= latest)
             .min_by_key(|(_, auxiliary)| line.start.abs_diff(auxiliary.start))
         else {
             continue;
@@ -152,7 +155,7 @@ fn attach_ruby(line: &mut LyricLine, romanized: &LyricLine) {
                 .chars()
                 .all(|character| matches!(character, '\u{3040}'..='\u{309f}' | 'ー'))
         {
-            word.ruby = Some(reading.into());
+            word.ruby = Some(reading);
         }
     }
 }
@@ -192,14 +195,16 @@ fn parse_qrc(content: &str) -> Vec<LyricLine> {
     lines
 }
 
-fn extract_qrc_content(raw: &str) -> Option<String> {
+fn extract_qrc_content(raw: &str) -> Option<Cow<'_, str>> {
     if !raw.trim_start().starts_with('<') {
-        return Some(raw.to_owned());
+        return Some(Cow::Borrowed(raw));
     }
 
     // 部分 QRC 把未转义的引号、& 或 < 写进属性；宽松分支保留这些原文。
     // 严格与宽松路径都有回归样例，不能仅因存在 XML 解析器就删除后者。
-    extract_qrc_content_strict(raw).or_else(|| extract_qrc_content_relaxed(raw))
+    extract_qrc_content_strict(raw)
+        .or_else(|| extract_qrc_content_relaxed(raw))
+        .map(Cow::Owned)
 }
 
 fn extract_qrc_content_strict(raw: &str) -> Option<String> {
@@ -211,9 +216,9 @@ fn extract_qrc_content_strict(raw: &str) -> Option<String> {
                 for attribute in element.attributes() {
                     let attribute = attribute.ok()?;
                     let decoded = reader.decoder().decode(attribute.value.as_ref()).ok()?;
-                    let decoded = unescape(&decoded).ok()?.into_owned();
+                    let decoded = unescape(&decoded).ok()?;
                     if attribute.key.as_ref() == b"LyricContent" && lyric_content.is_none() {
-                        lyric_content = Some(decoded);
+                        lyric_content = Some(decoded.into_owned());
                     }
                 }
             }
@@ -471,9 +476,10 @@ fn trim_lyric_text(text: String, words: Vec<LyricWord>) -> (String, Vec<LyricWor
 
 fn parse_lrc(raw: &str) -> Vec<LyricLine> {
     let mut lines = Vec::new();
+    let mut timestamps = Vec::new();
     for raw_line in raw.lines() {
         let mut remainder = raw_line.trim_start_matches('\u{feff}');
-        let mut timestamps = Vec::new();
+        timestamps.clear();
         while let Some((timestamp, consumed)) = parse_lrc_timestamp(remainder) {
             timestamps.push(timestamp);
             remainder = &remainder[consumed..];
@@ -482,7 +488,7 @@ fn parse_lrc(raw: &str) -> Vec<LyricLine> {
         if text.is_empty() {
             continue;
         }
-        lines.extend(timestamps.into_iter().map(|start| LyricLine {
+        lines.extend(timestamps.iter().map(|&start| LyricLine {
             start,
             text: text.to_owned(),
             words: Vec::new(),
@@ -542,6 +548,18 @@ mod tests {
         assert_eq!(lyrics.lines[2].start, Duration::from_secs(20));
         assert_eq!(lyrics.active_index(Duration::from_secs(5)), Some(0));
         assert_eq!(lyrics.active_index(Duration::from_secs(10)), Some(1));
+    }
+
+    #[test]
+    fn test_sparse_translation_alignment() {
+        let lyrics = parse_lyrics(
+            "[00:02]first\n[00:04]second\n[00:06]third",
+            Some("[00:00]old\n[00:01.5]early\n[00:02.5]late\n[00:06.5]last"),
+            None,
+        );
+        assert_eq!(lyrics.lines[0].translation.as_deref(), Some("early"));
+        assert_eq!(lyrics.lines[1].translation, None);
+        assert_eq!(lyrics.lines[2].translation.as_deref(), Some("last"));
     }
 
     #[test]

@@ -393,6 +393,7 @@ impl Shortcuts {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[serde(default)]
 pub struct AppSettings {
     pub client_guid: String,
@@ -1218,59 +1219,7 @@ mod tests {
         SettingsStore::save_to(&path, expected.clone()).expect("save settings");
         let restored = SettingsStore::load_from(&path).expect("load settings");
 
-        assert_eq!(restored.client_guid, expected.client_guid);
-        assert_eq!(restored.volume, expected.volume);
-        assert_eq!(restored.last_nonzero_volume, expected.last_nonzero_volume);
-        assert_eq!(restored.color_theme_mode, expected.color_theme_mode);
-        assert_eq!(restored.light_color_theme, expected.light_color_theme);
-        assert_eq!(restored.dark_color_theme, expected.dark_color_theme);
-        assert_eq!(
-            restored.check_updates_on_startup,
-            expected.check_updates_on_startup
-        );
-        assert_eq!(
-            restored.sync_playback_history,
-            expected.sync_playback_history
-        );
-        assert_eq!(restored.tray_icon_style, expected.tray_icon_style);
-        assert_eq!(restored.window_decoration, expected.window_decoration);
-        assert_eq!(restored.home_entry, expected.home_entry);
-        assert_eq!(restored.ui_font_families, expected.ui_font_families);
-        assert_eq!(
-            restored.monospace_font_families,
-            expected.monospace_font_families
-        );
-        assert_eq!(restored.lyric_font_families, expected.lyric_font_families);
-        assert_eq!(restored.lyric_font_scale, expected.lyric_font_scale);
-        assert_eq!(restored.lyric_line_spacing, expected.lyric_line_spacing);
-        assert_eq!(restored.lyric_glow_percent, expected.lyric_glow_percent);
-        assert_eq!(
-            restored.lyric_background_blur_percent,
-            expected.lyric_background_blur_percent
-        );
-        assert_eq!(restored.audio_cache_limit_gb, expected.audio_cache_limit_gb);
-        assert_eq!(restored.image_cache_capacity, expected.image_cache_capacity);
-        assert_eq!(
-            restored.navigation_history_limit,
-            expected.navigation_history_limit
-        );
-        assert_eq!(restored.shortcuts, expected.shortcuts);
-        assert_eq!(restored.playback_quality, expected.playback_quality);
-        assert_eq!(restored.shuffle, expected.shuffle);
-        assert_eq!(restored.repeat_mode, expected.repeat_mode);
-        assert_eq!(
-            restored.lyric_highlight_frame_rate,
-            expected.lyric_highlight_frame_rate
-        );
-        assert_eq!(
-            restored.lyric_scroll_frame_rate,
-            expected.lyric_scroll_frame_rate
-        );
-        assert_eq!(restored.progress_frame_rate, expected.progress_frame_rate);
-        assert_eq!(restored.last_library_view, expected.last_library_view);
-        assert_eq!(restored.current_playback, expected.current_playback);
-        assert_eq!(restored.window_size, expected.window_size);
-        assert_eq!(restored.sidebar_width, expected.sidebar_width);
+        assert_eq!(restored, expected);
         fs::remove_dir_all(directory).expect("remove test settings directory");
     }
 

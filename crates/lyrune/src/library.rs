@@ -1009,11 +1009,10 @@ impl TableDelegate for TrackTableDelegate {
                     .w_full()
                     .h_full()
                     .justify_end()
-                    .gap_1()
                     .text_right()
                     .text_color(cx.theme().muted_foreground)
                     .when(self.show_liked_actions, |cell| {
-                        cell.child(
+                        cell.justify_between().child(
                             div()
                                 .id(("unlike-track", row_ix))
                                 .size(px(28.))

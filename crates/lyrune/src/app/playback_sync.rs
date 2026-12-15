@@ -248,13 +248,13 @@ impl Playback {
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
-        if self.state.load.track.is_none() && self.state.started {
-            self.state.position = self
-                .state
-                .audio
-                .as_deref()
-                .map(AudioPlayer::position)
-                .unwrap_or_default();
+        if self.state.load.track.is_none()
+            && self.state.started
+            && let Some(audio) = &self.state.audio
+        {
+            let (position, elapsed) = audio.position_and_elapsed();
+            self.state.position = position;
+            self.report_recent_play(elapsed);
         }
 
         let ended = self.state.started
@@ -265,7 +265,6 @@ impl Playback {
                 .as_deref()
                 .is_some_and(AudioPlayer::is_empty);
         if ended {
-            self.state.started = false;
             self.play_next(true, cx);
         }
         if self.state.current_track.is_some()

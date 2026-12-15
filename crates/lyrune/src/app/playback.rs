@@ -9,6 +9,7 @@ use lyrune_api::{CredentialSession, PlaybackOption, PlaylistPage, ProtocolClient
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::cache::{AudioCache, PreparedStream};
 use crate::player::{AudioPlayer, PreparedPlayback};
@@ -31,9 +32,35 @@ use crate::{inhibit::InhibitHandle, mpris::MprisHandle};
 
 const CDN_REFRESH_RETRY: Duration = Duration::from_secs(60);
 const TRACK_PRESENTATION_TIMEOUT: Duration = Duration::from_millis(450);
+const MIN_REPORT_DURATION: Duration = Duration::from_secs(5);
+
+enum SourceEnd {
+    Reload,
+    Finish,
+}
+
+struct ListeningSession {
+    track: Arc<Track>,
+    credential: CredentialSession,
+    pending_recent_id: Option<u64>,
+    played: Duration,
+}
+
+impl ListeningSession {
+    fn new(track: Arc<Track>, credential: CredentialSession) -> Self {
+        Self {
+            pending_recent_id: track.song_id.filter(|&id| id != 0),
+            track,
+            credential,
+            played: Duration::ZERO,
+        }
+    }
+}
 
 pub(crate) struct Playback {
     pub(super) state: PlaybackState,
+    reports: TaskTracker,
+    report_cancel: CancellationToken,
     pub(super) account: Entity<Account>,
     pub(super) preferences: Entity<Preferences>,
     pub(super) lyrics: Entity<LyricsCache>,
@@ -83,6 +110,8 @@ impl Playback {
     ) -> Self {
         Self {
             state,
+            reports: TaskTracker::new(),
+            report_cancel: CancellationToken::new(),
             account,
             preferences,
             lyrics,
@@ -137,12 +166,17 @@ impl Playback {
         }));
     }
 
-    pub(super) fn stop_maintenance(&mut self) {
+    pub(super) fn finish_background_tasks(&mut self) {
         if let Some(task) = self.cdn_maintenance.take() {
             task.abort();
         }
         if let Some(task) = self.audio_cache_maintenance.take() {
             task.abort();
+        }
+        if self.reports.close() && !self.reports.is_empty() {
+            RUNTIME.block_on(async {
+                let _ = tokio::time::timeout(Duration::from_secs(2), self.reports.wait()).await;
+            });
         }
     }
 
@@ -150,9 +184,8 @@ impl Playback {
     pub(super) fn invalidate_session(&mut self) {
         self.state.queue_generation = self.state.queue_generation.wrapping_add(1);
         self.state.load.invalidate();
-        if let Some(audio) = &self.state.audio {
-            audio.stop();
-        }
+        self.cancel_history_sync();
+        self.stop_source(SourceEnd::Finish);
     }
 
     pub(super) fn clear_session(&mut self, cx: &mut Context<Self>) {
@@ -198,6 +231,7 @@ pub(super) struct PlaybackState {
     pub(super) load: PlaybackLoad,
     // 表示音源已装入播放器；暂停时仍为 true，用于区分暂停与尚未开始/已经停止。
     pub(super) started: bool,
+    listening: Option<ListeningSession>,
     pub(super) location: Option<PlaybackLocation>,
     // 记录回退后实际采用的音质；用户偏好保存在 settings.playback_quality。
     pub(super) active_quality: Quality,
@@ -222,6 +256,7 @@ impl PlaybackState {
             current_track: None,
             load: PlaybackLoad::default(),
             started: false,
+            listening: None,
             location: None,
             active_quality: settings.playback_quality,
             available_qualities: Vec::new(),
@@ -230,6 +265,32 @@ impl PlaybackState {
             repeat_mode: settings.repeat_mode,
             pending_restore: settings.current_playback.clone(),
             last_persisted_at: Instant::now(),
+        }
+    }
+
+    fn take_recent_play(&mut self, elapsed: Duration) -> Option<(u64, CredentialSession)> {
+        let session = self.listening.as_mut()?;
+        if !self.started || session.played + elapsed < MIN_REPORT_DURATION {
+            return None;
+        }
+        Some((
+            session.pending_recent_id.take()?,
+            session.credential.clone(),
+        ))
+    }
+
+    fn end_source(&mut self, played: Duration, end: SourceEnd) -> Option<ListeningSession> {
+        if std::mem::take(&mut self.started)
+            && let Some(session) = &mut self.listening
+        {
+            session.played += played;
+        }
+        match end {
+            SourceEnd::Reload => None,
+            SourceEnd::Finish => self
+                .listening
+                .take()
+                .filter(|session| session.played >= MIN_REPORT_DURATION),
         }
     }
 
@@ -550,11 +611,79 @@ async fn prepare_playback(
 }
 
 impl Playback {
+    pub(super) fn cancel_history_sync(&mut self) {
+        self.state.listening = None;
+        std::mem::take(&mut self.report_cancel).cancel();
+    }
+
+    fn spawn_report(&self, task: impl Future<Output = ()> + Send + 'static) {
+        drop(self.reports.spawn_on(
+            self.report_cancel.clone().run_until_cancelled_owned(task),
+            RUNTIME.handle(),
+        ));
+    }
+
+    pub(super) fn report_recent_play(&mut self, elapsed: Duration) {
+        let Some((song_id, credential)) = self.state.take_recent_play(elapsed) else {
+            return;
+        };
+        let Some(client) = self.protocol_client.clone() else {
+            return;
+        };
+        self.spawn_report(async move {
+            let _ = client.report_recent_play(&credential, song_id).await;
+        });
+    }
+
+    fn stop_source(&mut self, end: SourceEnd) {
+        let played = self
+            .state
+            .audio
+            .as_deref()
+            .map(AudioPlayer::stop)
+            .unwrap_or_default();
+        // 两次后台 tick 之间达到门槛就切歌时，补记最近播放。
+        self.report_recent_play(played);
+        let Some(session) = self.state.end_source(played, end) else {
+            return;
+        };
+        if session.track.song_id.is_none_or(|id| id == 0) {
+            return;
+        }
+        let (Some(client), Some(location)) = (self.protocol_client.clone(), &self.state.location)
+        else {
+            return;
+        };
+        let quality = location.quality;
+        let url = location
+            .options
+            .iter()
+            .find(|option| option.quality == quality)
+            .map(|option| option.url.clone());
+        self.spawn_report(async move {
+            let _ = client
+                .report_playback(
+                    &session.credential,
+                    &session.track,
+                    quality,
+                    url.as_deref(),
+                    session.played,
+                )
+                .await;
+        });
+    }
+
+    pub(super) fn shutdown(&mut self) {
+        self.state.load.invalidate();
+        self.stop_source(SourceEnd::Finish);
+        self.state.audio.take();
+    }
+
     pub(super) fn start_playback(
         &mut self,
         index: usize,
         resume_at: Duration,
-        requested_quality: Option<Quality>,
+        reload_quality: Option<Quality>,
         autoplay: bool,
         cx: &mut Context<Self>,
     ) {
@@ -577,19 +706,30 @@ impl Playback {
             cx.notify();
             return;
         };
-        let Some(audio) = &self.state.audio else {
+        if self.state.audio.is_none() {
             self.notify_error("没有可用的音频输出设备", cx);
             cx.notify();
             return;
-        };
+        }
         let Some(client) = self.protocol_client.clone() else {
             self.notify_error("QQ 音乐客户端不可用", cx);
             cx.notify();
             return;
         };
 
-        let desired_quality =
-            requested_quality.unwrap_or(self.preferences.read(cx).settings.playback_quality);
+        let desired_quality = if let Some(quality) = reload_quality {
+            // 拖动和切换音质只替换音源；即使回到零点，也不是一次新的播放。
+            self.stop_source(SourceEnd::Reload);
+            quality
+        } else {
+            self.stop_source(SourceEnd::Finish);
+            let settings = &self.preferences.read(cx).settings;
+            if settings.sync_playback_history {
+                self.state.listening =
+                    Some(ListeningSession::new(track.clone(), credential.clone()));
+            }
+            settings.playback_quality
+        };
         let same_track = (self.state.current_track == Some(index)
             && self.state.load.track.is_some())
             || self
@@ -609,7 +749,6 @@ impl Playback {
             .map(|location| location.options.clone())
             .unwrap_or_default();
 
-        audio.stop();
         let current_is_same_track = self
             .state
             .track()
@@ -634,7 +773,6 @@ impl Playback {
         self.state.set_shuffle(self.state.shuffle);
         self.state.load.track = Some(index);
         self.state.load.autoplay = autoplay;
-        self.state.started = false;
         self.wake_playback_tick();
         self.state.position = resume_at;
         cx.emit(PlaybackEvent::TrackStarted {
@@ -813,11 +951,8 @@ impl Playback {
             return;
         }
         self.state.load.invalidate();
-        if let Some(audio) = &self.state.audio {
-            audio.stop();
-        }
+        self.stop_source(SourceEnd::Finish);
         self.state.load.clear();
-        self.state.started = false;
         self.wake_playback_tick();
         self.state.position = Duration::ZERO;
         cx.emit(PlaybackEvent::Stopped);
@@ -949,11 +1084,8 @@ impl Playback {
         }
 
         self.state.load.invalidate();
-        if let Some(audio) = &self.state.audio {
-            audio.stop();
-        }
+        self.stop_source(SourceEnd::Finish);
         self.state.load.clear();
-        self.state.started = false;
         self.wake_playback_tick();
         if can_extend {
             self.state.waiting_for_recommendation = true;
@@ -1092,6 +1224,72 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn test_listening_session() -> anyhow::Result<()> {
+        let mut state = PlaybackState::new(None, &AppSettings::default());
+        let track = serde_json::from_value(serde_json::json!({
+            "song_id": 42, "mid": "song", "title": "Song", "artists": "", "album": "", "album_mid": "", "duration_seconds": 180
+        }))?;
+        let credential = CredentialSession::new(serde_json::from_value(serde_json::json!({
+            "music_id": 1, "music_key": "", "refresh_token": "", "refresh_key": "", "login_type": 2
+        }))?);
+        state.listening = Some(ListeningSession::new(Arc::new(track), credential));
+        state.position = Duration::from_secs(60);
+        state.started = true;
+        assert!(state.take_recent_play(Duration::ZERO).is_none());
+        let elapsed = Duration::from_secs(5);
+        assert_eq!(state.take_recent_play(elapsed).unwrap().0, 42);
+        for _ in 0..4 {
+            state.started = true;
+            assert!(state.take_recent_play(elapsed).is_none());
+            assert!(
+                state
+                    .end_source(Duration::from_secs(175), SourceEnd::Reload)
+                    .is_none()
+            );
+            // 上一次跳转尚未装入新音源时再次拖动，设备仍可能返回旧时钟。
+            assert!(
+                state
+                    .end_source(Duration::from_secs(175), SourceEnd::Reload)
+                    .is_none()
+            );
+        }
+        state.started = true;
+        let report = state
+            .end_source(Duration::from_secs(180), SourceEnd::Finish)
+            .unwrap();
+        assert_eq!(report.played, Duration::from_secs(880));
+        assert!(
+            state
+                .end_source(Duration::from_secs(180), SourceEnd::Finish)
+                .is_none()
+        );
+        state.listening = Some(ListeningSession::new(
+            report.track.clone(),
+            report.credential.clone(),
+        ));
+        assert!(state.take_recent_play(elapsed).is_none());
+        state.started = true;
+        let short = Duration::from_millis(4999);
+        assert!(state.take_recent_play(short).is_none());
+        assert!(state.end_source(short, SourceEnd::Finish).is_none());
+        assert!(state.listening.is_none());
+
+        state.listening = Some(ListeningSession::new(report.track, report.credential));
+        state.started = true;
+        assert!(
+            state
+                .end_source(Duration::from_secs(2), SourceEnd::Reload)
+                .is_none()
+        );
+        state.started = true;
+        let remaining = Duration::from_secs(3);
+        assert_eq!(state.take_recent_play(remaining).unwrap().0, 42);
+        let report = state.end_source(remaining, SourceEnd::Finish).unwrap();
+        assert_eq!(report.played, Duration::from_secs(5));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn test_cached_playback() -> anyhow::Result<()> {

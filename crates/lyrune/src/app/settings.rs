@@ -9,6 +9,7 @@ use gpui_component::{
     kbd::Kbd,
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
+    switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
 };
@@ -168,6 +169,7 @@ pub(super) enum SettingsAction {
     CheckOnStartup(bool),
     WindowDecoration(WindowDecoration),
     Quality(Quality),
+    SyncPlaybackHistory(bool),
     ProgressRate(FrameRate),
     HighlightRate(FrameRate),
     ScrollRate(FrameRate),
@@ -869,6 +871,7 @@ impl Render for SettingsPage {
                     }))
             })
             .collect::<Vec<_>>();
+        let sync_playback_history = settings.sync_playback_history;
         let preferred_quality = settings.playback_quality;
         let quality_rows = Quality::ALL
             .chunks(2)
@@ -1136,6 +1139,31 @@ impl Render for SettingsPage {
                                         .child(setting_heading("首选播放音质", "应用于后续加载的歌曲"))
                                         .children(quality_rows),
                                 ))
+                                .when(tab == SettingsTab::Playback, |this| this.child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_6()
+                                        .pt_4()
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .child(
+                                            setting_heading("同步听歌记录", "将最近播放和实际听歌时长同步至 QQ 音乐，用于听歌报告等统计")
+                                                .flex_1()
+                                                .min_w_0(),
+                                        )
+                                        .child(
+                                            div().flex_none().debug_selector(|| "sync-playback-history".into()).child(
+                                                Switch::new("sync-playback-history")
+                                                    .accessibility_label("同步听歌记录")
+                                                    .checked(sync_playback_history)
+                                                    .on_change(cx.listener(|_, enabled: &bool, _, cx| {
+                                                        cx.emit(SettingsAction::SyncPlaybackHistory(*enabled))
+                                                    })),
+                                            ),
+                                        ),
+                                ))
                                 .when(tab == SettingsTab::Lyrics, |this| this.child(
                                     v_flex()
                                         .gap_3()
@@ -1324,6 +1352,20 @@ impl LyruneView {
                 self.set_window_decoration(*decoration, window, cx)
             }
             SettingsAction::Quality(quality) => self.set_preferred_playback_quality(*quality, cx),
+            SettingsAction::SyncPlaybackHistory(enabled) => {
+                if self.preferences.read(cx).settings.sync_playback_history == *enabled {
+                    return;
+                }
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.sync_playback_history = *enabled;
+                    cx.notify();
+                });
+                if !enabled {
+                    self.playback
+                        .update(cx, |playback, _| playback.cancel_history_sync());
+                }
+                self.preferences.read(cx).save();
+            }
             SettingsAction::ProgressRate(rate) => self.set_progress_frame_rate(*rate, window, cx),
             SettingsAction::HighlightRate(rate) => {
                 self.set_lyric_highlight_frame_rate(*rate, window, cx)
@@ -2073,11 +2115,13 @@ mod tests {
 
         let events = Rc::new(Cell::new(0));
         let received = events.clone();
+        let sync = Rc::new(Cell::new(None));
+        let requested = sync.clone();
         let _subscription = cx.update(|_, cx| {
-            cx.subscribe(&page, move |_, event: &SettingsAction, _| {
-                if matches!(event, SettingsAction::AudioCacheLimit(12)) {
-                    received.set(received.get() + 1);
-                }
+            cx.subscribe(&page, move |_, event: &SettingsAction, _| match event {
+                SettingsAction::AudioCacheLimit(12) => received.set(received.get() + 1),
+                SettingsAction::SyncPlaybackHistory(enabled) => requested.set(Some(*enabled)),
+                _ => {}
             })
         });
         cx.update(|window, cx| {
@@ -2147,5 +2191,16 @@ mod tests {
         cx.update(|window, cx| window.blur(cx));
         cx.run_until_parked();
         assert_eq!(events.get(), 2);
+
+        let switch = cx.debug_bounds("sync-playback-history").unwrap().center();
+        cx.simulate_click(switch, gpui::Modifiers::none());
+        assert_eq!(sync.take(), Some(true));
+        preferences.update(cx, |preferences, cx| {
+            preferences.settings.sync_playback_history = true;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_click(switch, gpui::Modifiers::none());
+        assert_eq!(sync.take(), Some(false));
     }
 }

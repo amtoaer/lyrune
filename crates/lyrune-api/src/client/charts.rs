@@ -2,7 +2,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ProtocolClient, library::parse_track};
+use super::{Platform, ProtocolClient, library::parse_track};
 use crate::{Chart, ChartGroup, CredentialSession, PlaylistPage};
 
 #[derive(Deserialize)]
@@ -25,7 +25,7 @@ impl ProtocolClient {
                 "GetAll",
                 json!({}),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .context("无法加载 QQ 音乐排行榜")?;
@@ -48,7 +48,7 @@ impl ProtocolClient {
                 "GetDetail",
                 json!({"topId": top_id, "period": period, "offset": offset, "num": limit}),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .context("无法加载 QQ 音乐榜单歌曲")?;

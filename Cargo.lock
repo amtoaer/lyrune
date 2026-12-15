@@ -4177,6 +4177,8 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "md-5",
+ "quick-xml",
  "rand 0.10.4",
  "reqwest 0.13.4",
  "rumqttc",

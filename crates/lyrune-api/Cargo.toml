@@ -15,6 +15,8 @@ bytes.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 hex.workspace = true
+md-5.workspace = true
+quick-xml.workspace = true
 rand.workspace = true
 reqwest = { workspace = true, features = ["cookies"] }
 rumqttc.workspace = true

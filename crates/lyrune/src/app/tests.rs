@@ -47,6 +47,7 @@ use crate::singleflight::SingleFlight;
 fn track(mid: &str) -> Track {
     Track {
         song_id: None,
+        singer_id: None,
         song_type: 0,
         mid: mid.to_owned(),
         media_mid: None,

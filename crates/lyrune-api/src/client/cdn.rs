@@ -482,23 +482,6 @@ mod tests {
         assert!(!previous.measurement_is_fresh_at(11_900));
     }
 
-    #[tokio::test]
-    #[ignore = "requires live QQ Music network access"]
-    async fn anonymously_loads_cdn_dispatch() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = ProtocolClient::new().expect("create protocol client");
-
-        let cache = client
-            .refresh_cdn()
-            .await
-            .expect("load anonymous CDN dispatch");
-
-        assert!(!cache.domains.is_empty());
-        assert!(cache.refresh_time > 0);
-        assert!(cache.cache_time > 0);
-        assert!(cache.expiration > 0);
-    }
-
     #[test]
     fn builds_cdn_fallbacks_without_changing_the_vkey_path() {
         let domains = vec![

@@ -155,6 +155,11 @@ impl AudioPlayer {
     }
 
     pub fn position(&self) -> Duration {
+        self.position_and_elapsed().0
+    }
+
+    // 断点恢复和跳转会改变显示位置，但只有当前音源实际输出的时长能证明已经开播。
+    pub fn position_and_elapsed(&self) -> (Duration, Duration) {
         let raw_position = self.player.get_pos();
         let mut position = self
             .position
@@ -162,11 +167,13 @@ impl AudioPlayer {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let source_position = position_since_replace(raw_position, &mut position.origin);
         let absolute = absolute_position(position.offset, source_position);
-        if self.player.is_paused() {
+        let shown = if self.player.is_paused() {
             position.clock = None;
-            return absolute;
-        }
-        smooth_position(&mut position.clock, absolute, Instant::now())
+            absolute
+        } else {
+            smooth_position(&mut position.clock, absolute, Instant::now())
+        };
+        (shown, source_position)
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -177,13 +184,18 @@ impl AudioPlayer {
         self.player.empty()
     }
 
-    pub fn stop(&self) {
+    // rodio 按已输出的样本计时，不含跳转起点、暂停和等待数据的时间。
+    pub fn stop(&self) -> Duration {
+        let raw = self.player.get_pos();
         self.cancel_active_stream();
-        *self
+        let mut position = self
             .position
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = PlaybackPosition::default();
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let played = position_since_replace(raw, &mut position.origin);
+        *position = PlaybackPosition::default();
         self.player.stop();
+        played
     }
 
     fn cancel_active_stream(&self) {

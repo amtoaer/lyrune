@@ -8,8 +8,8 @@ use flate2::read::ZlibDecoder;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::ProtocolClient;
 use super::response::{optional_integer, optional_string};
+use super::{Platform, ProtocolClient};
 use crate::{CredentialSession, LyricResult, Track};
 
 #[derive(Default, Deserialize)]
@@ -48,7 +48,7 @@ impl ProtocolClient {
                     "type": 1,
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await;
         if let Ok(lyrics) = preferred.and_then(|data| parse_lyric_result(data, &track.mid))
@@ -69,7 +69,7 @@ impl ProtocolClient {
                     "type": 0,
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .with_context(|| format!("无法加载“{}”的歌词", track.title))?;

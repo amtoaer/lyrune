@@ -64,6 +64,7 @@ pub(super) enum PlayerAction {
 pub(super) struct PlayerControlsView {
     track: Option<Arc<Track>>,
     input: PlayerInput,
+    next_hovered: bool,
     volume_slider: Entity<SliderState>,
     // 按播放顺序排列的队列快照，只在 queue_version 变化时替换。
     queue_tracks: Arc<[Arc<Track>]>,
@@ -118,6 +119,7 @@ impl PlayerControlsView {
                 expanded: false,
                 quality_menu_open: false,
             },
+            next_hovered: false,
             volume_slider,
             queue_tracks: Arc::new([]),
             queue_version: 0,
@@ -141,6 +143,12 @@ impl PlayerControlsView {
         };
         if same_track && self.input == input {
             return;
+        }
+        if self.next_hovered
+            && let Some(new) = &track
+            && self.track.as_ref().is_none_or(|old| old.mid != new.mid)
+        {
+            cx.emit(PlayerAction::PrefetchNextTrack);
         }
         self.track = track;
         self.input = input;
@@ -732,6 +740,7 @@ impl Render for PlayerControlsView {
                                 div()
                                     .id("next-hover")
                                     .on_hover(cx.listener(|this, hovered, _, cx| {
+                                        this.next_hovered = *hovered;
                                         if *hovered && this.track.is_some() {
                                             cx.emit(PlayerAction::PrefetchNextTrack);
                                         }
@@ -1245,15 +1254,18 @@ mod tests {
     fn test_player_prefetch(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let progress = cx.new(|cx| PlaybackProgressView::new(None, font(".SystemUIFont"), cx));
-        let controls = cx.new(|cx| {
-            let mut view = PlayerControlsView::new(0.5, ColorTheme::default(), Quality::High, cx);
-            view.track = Some(std::sync::Arc::new(
+        let track = |mid: &str| {
+            std::sync::Arc::new(
                 serde_json::from_value(serde_json::json!({
-                    "mid": "song", "title": "歌曲", "artists": "歌手", "album": "专辑",
+                    "mid": mid, "title": "歌曲", "artists": "歌手", "album": "专辑",
                     "album_mid": "", "duration_seconds": 180
                 }))
                 .unwrap(),
-            ));
+            )
+        };
+        let controls = cx.new(|cx| {
+            let mut view = PlayerControlsView::new(0.5, ColorTheme::default(), Quality::High, cx);
+            view.track = Some(track("a"));
             view.input.available_qualities.push(Quality::High);
             view
         });
@@ -1282,9 +1294,23 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let next = cx.debug_bounds("next").unwrap();
         cx.simulate_mouse_move(next.center(), None, Default::default());
+        assert_eq!(*hovers.borrow(), ["next"]);
+        let set_track = |cx: &mut gpui::VisualTestContext, mid| {
+            controls.update(cx, |view, cx| {
+                view.set_input(Some(track(mid)), view.input.clone(), cx)
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        for mid in ["b", "c"] {
+            cx.simulate_click(next.center(), Default::default());
+            set_track(cx, mid);
+        }
+        set_track(cx, "c");
+        assert_eq!(*hovers.borrow(), ["next", "next", "next"]);
         let button = cx.debug_bounds("quality-selector").unwrap();
         cx.simulate_mouse_move(button.center(), None, Default::default());
-        assert_eq!(*hovers.borrow(), ["next", "quality"]);
+        set_track(cx, "d");
+        assert_eq!(*hovers.borrow(), ["next", "next", "next", "quality"]);
         assert!(cx.debug_bounds("quality-menu").is_none());
         cx.simulate_click(button.center(), Default::default());
         cx.update(|window, cx| window.draw(cx).clear(cx));

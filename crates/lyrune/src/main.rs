@@ -1,7 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
-mod cache;
 mod credentials;
 mod design;
 mod http;
@@ -12,7 +11,6 @@ mod library;
 mod lyrics_cache;
 #[cfg(target_os = "linux")]
 mod mpris;
-mod player;
 mod runtime;
 mod settings;
 mod single_instance;

@@ -16,16 +16,16 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::{Track, UserPlaylistId};
+use lyrune_audio::AudioPlayer;
 
 use super::browser::BrowserView;
 use super::navigation::{
     SearchCategory, SearchMoreResults, SearchVisibleCounts, SharedSearchResource, lock_resource,
 };
-use super::queue::{PlaybackQueue, insert_external_track_after_current};
+use super::queue::PlaybackQueue;
 use super::{SEARCH_PAGE_SIZE, page_horizontal_padding};
 use crate::icons::media_icon_hsla;
 use crate::library::SearchCard;
-use crate::player::AudioPlayer;
 use crate::runtime::RUNTIME;
 
 pub(super) struct SearchPageState {
@@ -329,7 +329,7 @@ impl BrowserView {
             let current_index = playback.state.current_track;
             // 搜索插队保留队列版本；已启动的同队列补页仍可追加，不等同于换歌单。
             let queue_index = if let Some(queue) = &mut playback.state.queue {
-                insert_external_track_after_current(queue, current_index, track)
+                queue.insert_external_track_after_current(current_index, track)
             } else {
                 playback.state.queue = Some(PlaybackQueue {
                     playlist_id: UserPlaylistId::Search { query },
@@ -418,17 +418,11 @@ impl BrowserView {
                         } else {
                             delegate.set_loading(search_loading_more)
                         };
-                        let (playing_index, loading_index) =
-                            self.playback.read(cx).state.queue.as_ref().map_or(
-                                (None, None),
-                                |queue| {
-                                    queue.playback_indices_in(
-                                        delegate.tracks(),
-                                        self.playback.read(cx).state.current_track,
-                                        self.playback.read(cx).state.load.track,
-                                    )
-                                },
-                            );
+                        let (playing_index, loading_index) = self
+                            .playback
+                            .read(cx)
+                            .state
+                            .playback_indices_in(delegate.tracks());
                         changed |= delegate.set_playback_state(
                             playing_index,
                             loading_index,

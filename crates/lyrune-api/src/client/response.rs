@@ -4,29 +4,19 @@
 //! 递归查找则按当前 JSON 对象遍历顺序匹配，忽略大小写并优先当前层。
 //! 尚无足够响应样本证明层级和别名互斥，因此保留这些不同规则。
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value};
+use serde_json::Value;
+
+pub(super) fn first_field<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a Value> {
+    let object = value.as_object()?;
+    keys.iter().find_map(|key| object.get(*key))
+}
 
 pub(super) fn string_field(value: &Value, keys: &[&str]) -> Option<String> {
-    let object = value.as_object()?;
-    keys.iter()
-        .find_map(|key| object.get(*key))
-        .and_then(value_to_string)
+    value_to_string(first_field(value, keys)?)
 }
 
 pub(super) fn integer_field(value: &Value, keys: &[&str]) -> Option<u64> {
-    let object = value.as_object()?;
-    keys.iter()
-        .find_map(|key| object.get(*key))
-        .and_then(integer_value)
-}
-
-pub(super) fn integer_array_field(value: &Value, keys: &[&str], index: usize) -> Option<u64> {
-    let object = value.as_object()?;
-    keys.iter()
-        .find_map(|key| object.get(*key))
-        .and_then(Value::as_array)
-        .and_then(|values| values.get(index))
-        .and_then(integer_value)
+    integer_value(first_field(value, keys)?)
 }
 
 pub(super) fn integer_value(value: &Value) -> Option<u64> {
@@ -38,10 +28,7 @@ pub(super) fn integer_value(value: &Value) -> Option<u64> {
 }
 
 pub(super) fn bool_field(value: &Value, keys: &[&str]) -> Option<bool> {
-    let object = value.as_object()?;
-    keys.iter()
-        .find_map(|key| object.get(*key))
-        .and_then(bool_value)
+    bool_value(first_field(value, keys)?)
 }
 
 pub(super) fn bool_value(value: &Value) -> Option<bool> {
@@ -57,7 +44,7 @@ pub(super) fn bool_value(value: &Value) -> Option<bool> {
     }
 }
 
-pub(super) fn value_to_string(value: &Value) -> Option<String> {
+fn value_to_string(value: &Value) -> Option<String> {
     match value {
         Value::String(value) => Some(value.clone()),
         Value::Number(value) => Some(value.to_string()),
@@ -90,18 +77,16 @@ pub(super) fn find_array_recursively<'a>(
     }
 }
 
-pub(super) fn find_object_recursively<'a>(
-    value: &'a Value,
-    keys: &[&str],
-) -> Option<&'a Map<String, Value>> {
+pub(super) fn find_object_recursively<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a Value> {
     match value {
         Value::Object(object) => object
             .iter()
             .find_map(|(key, value)| {
-                keys.iter()
-                    .any(|candidate| key.eq_ignore_ascii_case(candidate))
-                    .then(|| value.as_object())
-                    .flatten()
+                (value.is_object()
+                    && keys
+                        .iter()
+                        .any(|candidate| key.eq_ignore_ascii_case(candidate)))
+                .then_some(value)
             })
             .or_else(|| {
                 object
@@ -117,7 +102,7 @@ pub(super) fn find_object_recursively<'a>(
 
 pub(super) fn find_string_recursively(value: &Value, keys: &[&str]) -> Option<String> {
     match value {
-        Value::Object(object) => find_string_in_object(object, keys).or_else(|| {
+        Value::Object(object) => find_string_in_object(value, keys).or_else(|| {
             object
                 .values()
                 .find_map(|value| find_string_recursively(value, keys))
@@ -129,8 +114,8 @@ pub(super) fn find_string_recursively(value: &Value, keys: &[&str]) -> Option<St
     }
 }
 
-pub(super) fn find_string_in_object(object: &Map<String, Value>, keys: &[&str]) -> Option<String> {
-    object.iter().find_map(|(key, value)| {
+pub(super) fn find_string_in_object(value: &Value, keys: &[&str]) -> Option<String> {
+    value.as_object()?.iter().find_map(|(key, value)| {
         keys.iter()
             .any(|candidate| key.eq_ignore_ascii_case(candidate))
             .then(|| value_to_string(value))
@@ -142,8 +127,10 @@ pub(super) fn find_string_in_object(object: &Map<String, Value>, keys: &[&str]) 
 pub(super) fn optional_string<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
-    let value = Value::deserialize(deserializer)?;
-    Ok(value_to_string(&value))
+    Ok(match Value::deserialize(deserializer)? {
+        Value::String(text) => Some(text),
+        value => value_to_string(&value),
+    })
 }
 
 pub(super) fn optional_integer<'de, D: Deserializer<'de>>(

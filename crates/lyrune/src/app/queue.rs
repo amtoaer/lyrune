@@ -17,64 +17,15 @@ use super::playlists::request_playlist_page;
 use crate::runtime::RUNTIME;
 use crate::settings::{PersistedPlayback, PersistedQueueContinuation};
 
-pub(super) fn insert_track_after_current(
-    tracks: &mut Vec<Arc<Track>>,
-    current_index: Option<usize>,
-    track: Arc<Track>,
-) -> usize {
-    let mut current_index = current_index.filter(|index| *index < tracks.len());
-    if let Some(existing_index) = tracks.iter().position(|item| item.mid == track.mid) {
-        if current_index == Some(existing_index) {
-            return existing_index;
-        }
-        tracks.remove(existing_index);
-        if let Some(index) = &mut current_index
-            && existing_index < *index
-        {
-            *index -= 1;
-        }
-    }
-    let insert_index = current_index.map_or(tracks.len(), |index| index + 1);
-    tracks.insert(insert_index, track);
-    insert_index
-}
-
-pub(super) fn insert_external_track_after_current(
-    queue: &mut PlaybackQueue,
-    current_index: Option<usize>,
-    track: Arc<Track>,
-) -> usize {
-    let existing_index = queue.tracks.iter().position(|item| item.mid == track.mid);
-    let index = insert_track_after_current(&mut queue.tracks, current_index, track);
-    if let Some(order) = &mut queue.shuffle_order
-        && (existing_index.is_none() || existing_index != current_index)
-    {
-        let position = order
-            .iter()
-            .filter(|&&item| Some(item) != existing_index)
-            .position(|&item| Some(item) == current_index)
-            .map_or(0, |position| position + 1);
-        order.retain(|&item| Some(item) != existing_index);
-        for item in order.iter_mut() {
-            if existing_index.is_some_and(|removed| *item > removed) {
-                *item -= 1;
-            }
-            if *item >= index {
-                *item += 1;
-            }
-        }
-        order.insert(position, index);
-    }
-    queue.modified = true;
-    index
-}
-
 pub(super) fn canonical_queue_track_index(
     queue: &PlaybackQueue,
     playlist_id: &UserPlaylistId,
     playlist_tracks: &[Arc<Track>],
     track_mid: &str,
 ) -> Option<usize> {
+    if queue.modified || queue.playlist_id != *playlist_id {
+        return None;
+    }
     // 每日推荐的身份不随日期改变，但歌曲集合会变化，不能仅凭同名歌曲复用旧队列。
     if *playlist_id == UserPlaylistId::Daily
         && !queue
@@ -85,9 +36,7 @@ pub(super) fn canonical_queue_track_index(
     {
         return None;
     }
-    (!queue.modified && queue.playlist_id == *playlist_id)
-        .then(|| queue.tracks.iter().position(|track| track.mid == track_mid))
-        .flatten()
+    queue.tracks.iter().position(|track| track.mid == track_mid)
 }
 
 pub(super) struct PlaybackQueue {
@@ -100,6 +49,46 @@ pub(super) struct PlaybackQueue {
 }
 
 impl PlaybackQueue {
+    pub(super) fn insert_external_track_after_current(
+        &mut self,
+        current: Option<usize>,
+        track: Arc<Track>,
+    ) -> usize {
+        self.modified = true;
+        let current = current.filter(|&index| index < self.tracks.len());
+        let existing = self.tracks.iter().position(|item| item.mid == track.mid);
+        let mut index = current.map_or(self.tracks.len(), |index| index + 1);
+        if let Some(removed) = existing {
+            if Some(removed) == current {
+                return removed;
+            }
+            self.tracks.remove(removed);
+            if removed < index {
+                index -= 1;
+            }
+        }
+        self.tracks.insert(index, track);
+        if let Some(order) = &mut self.shuffle_order {
+            if let Some(removed) = existing {
+                order.retain(|&item| item != removed);
+            }
+            let mut position = 0;
+            for (i, item) in order.iter_mut().enumerate() {
+                if Some(*item) == current {
+                    position = i + 1;
+                }
+                if existing.is_some_and(|removed| *item > removed) {
+                    *item -= 1;
+                }
+                if *item >= index {
+                    *item += 1;
+                }
+            }
+            order.insert(position, index);
+        }
+        index
+    }
+
     pub(super) fn set_shuffle(&mut self, enabled: bool, current: Option<usize>) {
         if !enabled || self.continuation.is_some() {
             self.shuffle_order = None;
@@ -309,9 +298,10 @@ impl BrowserView {
         });
 
         cx.spawn(async move |this, cx| {
-            let Ok(result) = task.await else {
-                return;
-            };
+            let result = task
+                .await
+                .context("个性化推荐任务异常退出")
+                .and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 if !this.home.finish_recommendation(generation, kind) {
                     return;
@@ -398,9 +388,10 @@ impl Playback {
         });
 
         cx.spawn(async move |this, cx| {
-            let Ok(result) = task.await else {
-                return;
-            };
+            let result = task
+                .await
+                .context("推荐队列任务异常退出")
+                .and_then(|result| result);
             let _ = this.update(cx, |this, cx| {
                 if this.state.queue_generation != generation {
                     return;

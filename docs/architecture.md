@@ -17,12 +17,12 @@
 | [home](../crates/lyrune/src/app/home.rs)、[search](../crates/lyrune/src/app/search.rs)、[artist](../crates/lyrune/src/app/artist.rs) | 各页面的 `*PageState` 属于 `BrowserView`，各模块中的浏览视图方法负责加载、分页和显示 |
 | [playlists](../crates/lyrune/src/app/playlists.rs) | `PlaylistPageState` 持有当前歌单与滚动恢复；用户歌单、分页浏览、喜欢状态及页面同步 |
 | [queue](../crates/lyrune/src/app/queue.rs) | `PlaybackQueue` 的数据规则；`BrowserView` 将页面选择转换为队列，`Playback` 负责队列补全、恢复和续播 |
-| [playback](../crates/lyrune/src/app/playback.rs) | `Playback` 实体拥有 `PlaybackState`、音源任务及缓存/CDN 维护；状态包含设备、队列、位置和加载版本，实体处理音源选择、音质回退和播放操作 |
+| [playback](../crates/lyrune/src/app/playback.rs) | `Playback` 实体拥有 `PlaybackState`、音源任务及缓存/CDN 维护；调用 `lyrune-audio` 准备音源，按播放版本接收结果并控制设备 |
 | [playback_sync](../crates/lyrune/src/app/playback_sync.rs) | `Playback` 的后台 tick、曲终处理、定期保存、MPRIS 和休眠抑制 |
 | [player_view](../crates/lyrune/src/app/player_view.rs) | `PlayerControlsView` 拥有歌曲信息、按钮和音量滑块；根视图组合播放栏并维持音质菜单顺序 |
 | [progress_view](../crates/lyrune/src/app/progress_view.rs) | 独立进度实体拥有滑块、拖动预览和悬停状态，松手后发出 seek 事件 |
 | [lyrics_loading](../crates/lyrune/src/app/lyrics_loading.rs) | `LyricsCache` 实体拥有共享歌词数据和加载接收任务；编排磁盘读取、网络刷新与结果应用 |
-| [lyrics](../crates/lyrune/src/app/lyrics.rs) | LRC/QRC 解析、翻译和注音对齐 |
+| [lyrune-lyrics](../crates/lyrune-lyrics/src/lib.rs) | LRC/QRC 解析、时间轴检索、翻译和注音对齐 |
 | [lyrics_view](../crates/lyrune/src/app/lyrics_view.rs) | `LyricsView` 拥有排版缓存、逐字高亮、滚动、封面过渡、窗口手势和显示帧调度 |
 | [app/settings](../crates/lyrune/src/app/settings.rs) | `SettingsPage` 拥有输入草稿、滚动位置和输入订阅；发出 `SettingsAction`，由根视图协调缓存、字体和窗口等即时效果 |
 
@@ -30,7 +30,7 @@
 
 数字设置的手动输入在回车或失焦时提交，左右步进按钮则立即提交。步进通过 `NumberInputEvent::Step` 由设置页处理，避免将输入框的普通 `Change` 草稿事件误当作保存请求。
 
-底层模块中，`player.rs` 管音频设备与解码，`cache.rs` 管音频缓存与流，`http.rs` 管图片缓存，`settings.rs` 管设置和持久化数据格式，`credentials.rs` 管系统钥匙串，`library.rs` 管列表/表格 Delegate。
+应用内的 `http.rs` 管图片缓存，`lyrics_cache.rs` 管原始歌词磁盘缓存，`settings.rs` 管设置和持久化数据格式，`credentials.rs` 管系统钥匙串，`library.rs` 管列表/表格 Delegate。
 
 ### GPUI 依赖
 
@@ -40,7 +40,10 @@ GPUI 分支保留变换字形、可变字体字重、动态非活动帧率和 Wa
 
 ### 工作区与协议库
 
-工作区现由三个内部 crate 组成：`crates/lyrune` 是桌面应用，`crates/lyrune-api` 是 QQ 音乐协议实现，`crates/lyrune-decrypt` 负责 QMC 音频解密。包名与目录名一致。
+工作区有五个内部 crate，包名与 `crates/` 下的目录名一致。默认构建桌面应用 `lyrune`，其余四个库均不依赖 GPUI。
+
+- [lyrune-lyrics](../crates/lyrune-lyrics/src/lib.rs) 只接收歌词文本并返回解析结果。原始歌词由 `lyrune-api` 获取和解码，磁盘读写、后台刷新和布局都留在应用内。
+- [lyrune-audio](../crates/lyrune-audio/src/lib.rs) 通过 `lyrune-api` 取得音源并处理音质回退及重试。[cache.rs](../crates/lyrune-audio/src/cache.rs) 管音频缓存、流式下载和续传，使用 [lyrune-decrypt](../crates/lyrune-decrypt/src/lib.rs) 解密 QMC；[player.rs](../crates/lyrune-audio/src/player.rs) 管解码、音频设备和时钟。应用通过 `PlaybackLoadEvent` 接收准备进度和结果，不直接操作缓存租约或下载流。
 
 `lyrune-api` 仅供 Lyrune 内部使用，根入口选择性导出应用需要的能力，各领域模块直接实现 `ProtocolClient` 的方法。登录、播放和 CDN 使用的标识各有协议含义，不能因外形相似而合并；`QqCredential` 和 `LyricResult` 是持久化兼容面。
 
@@ -62,10 +65,10 @@ GPUI 分支保留变换字形、可变字体字重、动态非活动帧率和 Wa
 
 1. `LyruneView::new` 创建控件、接入事件，然后恢复账号。账号可用后加载首页和音乐库；音乐库加载还会触发已保存队列的恢复。
 2. 导航先建立目标页及其资源，再记录当前页、应用目标页。搜索、歌手页面的请求完成后，由 `SearchResource` / `ArtistResource` 应用结果并结束相应加载状态；回调在释放资源锁后，按资源身份决定是否更新当前控件。资源方法不操作 GPUI，也不判断当前页面。
-3. 歌单页和歌手页选曲共用 `select_playlist_track`，统一判断复用队列、切换暂停或建立新队列；搜索结果仍按独立规则插入当前歌曲之后。随后调用 `start_playback`，Tokio 任务通过 `prepare_playback` 先检查首选档的完整普通缓存，未命中才复用或重新解析音源，再到阻塞线程准备解码器；GPUI 回调检查播放版本后才调用 `AudioPlayer::replace`。
+3. 歌单页和歌手页选曲共用 `select_playlist_track`，统一判断复用队列、切换暂停或建立新队列；搜索结果仍按独立规则插入当前歌曲之后。随后调用 `start_playback`，Tokio 任务通过 `lyrune_audio::prepare_playback` 先检查首选档的完整普通缓存，未命中才复用或重新解析音源，再到阻塞线程准备解码器；GPUI 回调检查播放版本后才调用 `AudioPlayer::replace`。
 4. 后台 tick 读取音频进度、判断曲终、保存播放状态并同步系统媒体控制。歌词显示与进度条分别按各自设置运行窗口帧回调，共享实际音频时钟。
 
-`LyruneView::playback` 是播放实体句柄，音频设备以 `Arc` 供歌词和进度视图读取同一时钟；滑块和悬停预览由 `PlaybackProgressView` 持有，音质菜单的开闭由根视图协调。会话内的 `PlaybackLoad` 统一维护请求版本、版本检查和加载标记清理。`invalidate` 使旧结果失效并取消该次音源准备，`clear` 只清除加载索引与播放意图，保留版本；退出账号时不能用默认值替换整个会话或加载对象。调用处保留以下顺序：
+`LyruneView::playback` 是播放实体句柄，音频设备以 `Arc` 供歌词和进度视图读取同一时钟；滑块和悬停预览由 `PlaybackProgressView` 持有，音质菜单的开闭由根视图协调。会话内的 `PlaybackLoad` 统一维护请求版本、版本检查和加载标记清理。`start` 调用 `invalidate` 使旧结果失效、取消旧音源准备，然后将队列索引与播放意图一同写入 `LoadingTrack`，创建首帧等待通道。`clear` 只清除 `LoadingTrack`，保留版本；退出账号时不能用默认值替换整个会话或加载对象。调用处保留以下顺序：
 
 | 触发 | 加载状态与外部操作的顺序 |
 | --- | --- |
@@ -112,7 +115,7 @@ CDN 维护和音频缓存维护由 `Playback` 保存 JoinHandle，重启维护�
 
 `LyricsCache` 管磁盘句柄、已采用内容、待采用内容、正在加载和错误状态。`ensure_track_lyrics` 按 TTL 与加载集合去重；后台任务经容量 2 的通道依次发送磁盘和网络事件，接收任务更新 `LyricsCache` 并通知。是否仍为当前曲通过 `WeakEntity<Playback>` 读取真实播放状态，不另外维护一份当前歌曲标记。缓存按歌曲 mid 共享，不随退出账号或离开页面清空，没有会话版本过滤。内存中最多保留 64 首已解析歌词，淘汰时同时释放其待采用内容；错误也最多保留 64 条。后台结果到达时先提升当前曲的优先级，不因渲染而调整淘汰顺序。
 
-旧磁盘内容可先显示，失败不覆盖已有内容；正在播放且已有内容时，不同的网络内容暂存，相同内容只更新时间并保留原 Arc。`adopt_pending` 在开始请求前、该曲尚不是当前曲时调用；切同一歌曲或切音质不强制替换时间轴。原始磁盘保存仍先于 Network 事件，排版和帧面板仍由 `lyrics_view` 管理。
+旧磁盘内容可先显示，失败不覆盖已有内容；正在播放且已有内容时，不同的网络内容暂存，相同内容只更新时间并保留原 Arc。`adopt_pending` 在开始请求前、该曲尚不是当前曲时调用；切同一歌曲或切音质不强制替换时间轴。原始磁盘保存仍先于 Network 事件，排版和帧面板仍由 `lyrics_view` 管理。只有过期磁盘命中需要继续等待网络结果；新鲜磁盘命中或网络请求结束后，接收任务立即退出。通道提前关闭时按 `Interrupted` 清除加载标记，保留已有内容，允许后续重试。
 
 ### 播放任务的边界
 
@@ -155,9 +158,9 @@ MPRIS 在音源加载期间沿用 `Playing` 状态；它与 `PlaybackState::is_a
 
 ### 跨领域不变量
 
-- **浏览状态与播放状态独立。** `playback.current_track`、`playback.load.track` 是播放队列索引；页面选中行不能直接当作队列索引。插入搜索歌曲会标记 `queue.modified`，此后不能仅凭原歌单 ID 复用队列。
+- **浏览状态与播放状态独立。** `playback.current_track` 和加载中的 `LoadingTrack.index` 是播放队列索引；页面选中行不能直接当作队列索引。插入搜索歌曲会标记 `queue.modified`，此后不能仅凭原歌单 ID 复用队列。
 - **队列追加保留已有歌曲。** `PlaybackQueue::append_tracks` 按 `mid` 去重，保留已有歌曲的位置和元数据；只返回第一首新增歌曲的索引，重复批次返回 `None`。页面播放标记通过 `playback_indices_in` 按歌曲身份映射，页面重新排序或缺少歌曲不会误用队列索引。
-- **播放字段描述不同阶段。** `playback.load.autoplay` 在加载期间保存播放意图，连续切换音质时不能从已停止的设备推断。`playback.started` 在暂停时保持为真；`playback.active_quality` 是实际音质，可能低于持久化的用户偏好。`ResolvingOptions` 事件通过有界通道发送，接收时同步列表并通知界面。
+- **播放字段描述不同阶段。** `LoadingTrack.autoplay` 在加载期间保存播放意图，连续切换音质时不能从已停止的设备推断。`playback.started` 在暂停时保持为真；`playback.active_quality` 是实际音质，可能低于持久化的用户偏好。`ResolvingOptions` 事件通过有界通道发送，接收时同步列表并通知界面。
 - **推荐预取与等待续播独立。** `playback.recommendation_loading` 可以在当前歌曲仍播放时为真；只有 `playback.waiting_for_recommendation` 才要求结果到达后从新增歌曲开始播放。
 - **历史记录拥有页面资源。** 当前页、历史记录和进行中的请求持有 `Arc`，`PageResourceCache` 只保存 `Weak`。清空前进历史之前先取得目标资源，否则可能失去可复用的最后一个强引用。缓存键包含账号，结果是否属于当前页用 `Arc::ptr_eq` 判断。
 - **补页失败保留已有结果。** 搜索的各类别可以同时补页，某类别成功不能清除其他类别的错误；歌手的歌曲、专辑各自结束加载并保留各自的错误。首次搜索成功会清除原搜索错误，歌手请求则在启动前清除对应错误，这些时机不同。请求前的检查还涉及历史页面的可见数量和通知，继续留在页面方法内。
@@ -176,22 +179,25 @@ MPRIS 在音源加载期间沿用 `Playing` 状态；它与 `PlaybackState::is_a
 | 位置 | 当前证据与下一步需要的证据 |
 | --- | --- |
 | 歌词收起时的首帧 | Linux release 隔离窗口中，稳定动画帧较轻，但每次从完整歌词页收起的首帧仍出现约 33～55ms 的 CPU 绘制耗时，主要在 prepaint。普通页面此时重新进入渲染树；还需调用栈采样确定具体成本，不能据此声称已消除所有卡顿。 |
-| `lyrics_loading::ensure_track_lyrics` 的异常收尾 | 磁盘旧内容已采用后，若后台任务异常结束而未发送 Network，收尾可能留下该歌曲的 loading 标记。该标记仅在内存中，重启后清除；需要受控异常复现，再决定恢复行为。 |
 
 ## 验证
 
-按改动涉及的包和行为选择检查范围，常用命令如下：
+按改动涉及的包和行为选择检查范围。裸 `cargo test` 只运行默认包 `lyrune` 的测试；修改跨包接口或共享行为时用 `--workspace` 验证。
 
 ```sh
 cargo check --locked -p lyrune --all-targets
 cargo test --locked -p lyrune
 cargo test --locked -p lyrune-api
+cargo test --locked -p lyrune-lyrics
+cargo test --locked -p lyrune-audio
+cargo test --locked -p lyrune-decrypt
+cargo test --locked --workspace
 cargo clippy --locked -p lyrune --all-targets
 cargo fmt --all -- --check
 git diff --check
 ```
 
-应用回归测试在 [app/tests.rs](../crates/lyrune/src/app/tests.rs)，显示边界测试与各视图同模块，纯解析测试在 `app/lyrics.rs`，协议测试与实现同模块。现有测试覆盖页面资源寿命、分页结果、历史滚动位置、队列去重、请求版本、歌词计时和缓存等关键约束。部分缓存测试启动本机 HTTP 服务，需要允许绑定回环端口；真实账号测试默认忽略，需要系统钥匙串中的凭据和 QQ 音乐网络访问。
+应用回归测试在 [app/tests.rs](../crates/lyrune/src/app/tests.rs)，显示边界测试与各视图同模块，歌词解析、音源准备、缓存和协议测试与各自库的实现同模块。现有测试覆盖页面资源寿命、分页结果、历史滚动位置、队列去重、请求版本、歌词计时和缓存等关键约束。部分缓存测试启动本机 HTTP 服务，需要允许绑定回环端口；真实账号测试默认忽略，需要系统钥匙串中的凭据和 QQ 音乐网络访问。
 
 实际 GPUI 测试另覆盖：30 次覆盖层更新不重建稳定浏览页和导航，缓存后的搜索框仍可点击输入；进度更新不重建播放控制区；隐藏页面保留历史；关窗重开后搜索仍响应；设置草稿不提前提交，重绑窗口不重复处理输入；进度滑块松手才发出 seek。它们证明状态与缓存边界，不代表真实显示器上的帧率测量。
 

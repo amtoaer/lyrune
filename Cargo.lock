@@ -4126,7 +4126,6 @@ version = "1.10.1"
 dependencies = [
  "anyhow",
  "ashpd 0.13.13",
- "bytes",
  "directories",
  "fast_image_resize",
  "futures-util",
@@ -4141,26 +4140,22 @@ dependencies = [
  "ksni",
  "lru",
  "lyrune-api",
- "lyrune-decrypt",
+ "lyrune-audio",
+ "lyrune-lyrics",
  "mpris-server",
  "palette",
  "qrcode",
- "quick-xml",
  "rand 0.10.4",
  "reqwest 0.13.4",
  "resvg 0.46.0",
- "rodio",
  "rqrr",
  "rustls",
  "serde",
  "serde_json",
  "smallvec",
- "stream-download",
- "symphonia",
  "tokio",
  "tokio-util",
  "tray-icon",
- "wana_kana",
  "xxhash-rust",
  "zbus_systemd",
 ]
@@ -4192,10 +4187,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "lyrune-audio"
+version = "1.10.1"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "directories",
+ "futures-util",
+ "hashbrown 0.17.1",
+ "lyrune-api",
+ "lyrune-decrypt",
+ "rand 0.10.4",
+ "reqwest 0.13.4",
+ "rodio",
+ "rustls",
+ "serde",
+ "serde_json",
+ "stream-download",
+ "symphonia",
+ "tokio",
+ "tokio-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "lyrune-decrypt"
 version = "1.10.1"
 dependencies = [
  "base64 0.22.1",
+]
+
+[[package]]
+name = "lyrune-lyrics"
+version = "1.10.1"
+dependencies = [
+ "quick-xml",
+ "wana_kana",
 ]
 
 [[package]]

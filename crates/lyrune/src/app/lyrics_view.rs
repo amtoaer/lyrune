@@ -8,15 +8,13 @@ use gpui_component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex, v_flex,
 };
+use lyrune_audio::AudioPlayer;
+use lyrune_lyrics::{LyricLine, ParsedLyrics};
 
 use super::PLAYER_BAR_HEIGHT;
 use super::animation::frame_is_due;
-#[cfg(test)]
-use super::lyrics;
-use super::lyrics::{LyricLine, ParsedLyrics};
 use crate::http::{BlurredCoverStyle, blurred_cover_image};
 use crate::icons::{MediaIcon, tinted_media_icon};
-use crate::player::AudioPlayer;
 use crate::settings::{
     DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT, FrameRate,
 };
@@ -136,8 +134,7 @@ struct PreparedLyricsElement {
     position: Duration,
 }
 
-pub(super) struct LyricMotionState {
-    mid: String,
+struct LyricMotionState {
     scroll_from: f32,
     style_from: f32,
     target: f32,
@@ -145,6 +142,33 @@ pub(super) struct LyricMotionState {
 }
 
 impl LyricMotionState {
+    fn anchors(
+        motion: &mut Option<Self>,
+        target: usize,
+        motion_enabled: bool,
+        now: Instant,
+    ) -> (f32, f32) {
+        let target = target as f32;
+        if !motion_enabled {
+            *motion = None;
+            return (target, target);
+        }
+        let state = motion.get_or_insert(Self {
+            scroll_from: target,
+            style_from: target,
+            target,
+            started_at: now,
+        });
+        if state.target != target {
+            let range = target - LYRIC_MAX_MOTION_LINES..=target + LYRIC_MAX_MOTION_LINES;
+            state.scroll_from = state.scroll_anchor(now).clamp(*range.start(), *range.end());
+            state.style_from = state.style_anchor(now).clamp(*range.start(), *range.end());
+            state.target = target;
+            state.started_at = now;
+        }
+        (state.scroll_anchor(now), state.style_anchor(now))
+    }
+
     fn progress(&self, duration: Duration, now: Instant) -> f32 {
         if duration.is_zero() {
             return 1.;
@@ -171,14 +195,7 @@ impl LyricMotionState {
     }
 }
 
-#[cfg(test)]
-impl lyrics::LyricWord {
-    pub(super) fn highlight_progress(&self, position: Duration) -> f32 {
-        lyric_highlight_progress(self.start, self.end, position)
-    }
-}
-
-fn lyric_highlight_progress(start: Duration, end: Duration, position: Duration) -> f32 {
+pub(super) fn lyric_highlight_progress(start: Duration, end: Duration, position: Duration) -> f32 {
     if position <= start {
         return 0.;
     }
@@ -289,7 +306,7 @@ impl PreparedLyricLine {
         });
 
         let mut push_fragment =
-            |text: &str, ruby: Option<&SharedString>, timing: Option<(Duration, Duration)>| {
+            |text: &str, ruby: Option<&str>, timing: Option<(Duration, Duration)>| {
                 if text.is_empty() {
                     return;
                 }
@@ -340,7 +357,7 @@ impl PreparedLyricLine {
                 }
                 push_fragment(
                     &line.text[word.range.clone()],
-                    word.ruby.as_ref(),
+                    word.ruby.as_deref(),
                     active.then_some(timing),
                 );
                 cursor = word.range.end;
@@ -1204,50 +1221,8 @@ impl LyricsView {
         highlight_due || scroll_due
     }
 
-    fn lyric_motion_anchors(
-        &mut self,
-        mid: &str,
-        target: usize,
-        motion_enabled: bool,
-        now: Instant,
-    ) -> (f32, f32) {
-        let target = target as f32;
-        if !motion_enabled {
-            self.lyric_motion_state = None;
-            return (target, target);
-        }
-
-        if self
-            .lyric_motion_state
-            .as_ref()
-            .is_none_or(|state| state.mid != mid)
-        {
-            self.lyric_motion_state = Some(LyricMotionState {
-                mid: mid.to_owned(),
-                scroll_from: target,
-                style_from: target,
-                target,
-                started_at: now,
-            });
-            return (target, target);
-        }
-
-        let Some(state) = self.lyric_motion_state.as_mut() else {
-            return (target, target);
-        };
-        if state.target != target {
-            let range = target - LYRIC_MAX_MOTION_LINES..=target + LYRIC_MAX_MOTION_LINES;
-            state.scroll_from = state.scroll_anchor(now).clamp(*range.start(), *range.end());
-            state.style_from = state.style_anchor(now).clamp(*range.start(), *range.end());
-            state.target = target;
-            state.started_at = now;
-        }
-        (state.scroll_anchor(now), state.style_anchor(now))
-    }
-
     fn render_lyrics_panel(
         &mut self,
-        mid: &str,
         compact: bool,
         narrow: bool,
         window: &mut Window,
@@ -1285,7 +1260,7 @@ impl LyricsView {
         };
 
         let lyrics = match &self.input.content {
-            LyricsContent::Ready(lyrics) => lyrics.clone(),
+            LyricsContent::Ready(lyrics) => lyrics,
             LyricsContent::Loading => return message("正在加载歌词…", None),
             LyricsContent::Error(error) => return message("歌词加载失败", Some(error.clone())),
             LyricsContent::Unloaded => return message("歌词暂未加载", None),
@@ -1294,17 +1269,17 @@ impl LyricsView {
             return message("暂无歌词", None);
         }
 
-        let lyric_font = self.input.font.clone();
+        let lyric_font = &self.input.font;
         let scale_percent = self.input.font_scale;
         let scale = scale_percent as f32 / 100.;
         let layout_changed = self.lyric_layout_cache.reset_if_needed(
-            &lyrics,
-            mid,
+            lyrics,
+            &self.input.mid,
             compact,
             narrow,
             scale_percent,
             self.input.line_spacing,
-            &lyric_font,
+            lyric_font,
         );
         if layout_changed {
             self.lyric_motion_state = None;
@@ -1326,8 +1301,12 @@ impl LyricsView {
             let now = cx.background_executor().now();
             // 暂停或拖动后音频加载期间也要滚动，不以 advancing 为条件。
             let motion_enabled = self.input.visible && !self.input.waiting && !cx.reduce_motion();
-            let (scroll_anchor, style_anchor) =
-                self.lyric_motion_anchors(mid, anchor, motion_enabled, now);
+            let (scroll_anchor, style_anchor) = LyricMotionState::anchors(
+                &mut self.lyric_motion_state,
+                anchor,
+                motion_enabled,
+                now,
+            );
             // 一个通道到期只更新自己的采样；不能因另一通道更快而越过其帧率上限。
             let (scroll_anchor, style_anchor) =
                 if let Some(cache) = self.cached_lyrics_panel.as_ref().filter(|_| {
@@ -1394,7 +1373,7 @@ impl LyricsView {
                             compact,
                             narrow,
                             scale,
-                            &lyric_font,
+                            lyric_font,
                             window,
                         );
                         let active_layout = self.lyric_layout_cache.line(
@@ -1405,17 +1384,12 @@ impl LyricsView {
                             compact,
                             narrow,
                             scale,
-                            &lyric_font,
+                            lyric_font,
                             window,
                         );
-                        let translation = self.lyric_layout_cache.translation(
-                            index,
-                            line,
-                            narrow,
-                            scale,
-                            &lyric_font,
-                            window,
-                        );
+                        let translation = self
+                            .lyric_layout_cache
+                            .translation(index, line, narrow, scale, lyric_font, window);
                         PreparedLyricRow {
                             top: self.lyric_layout_cache.rows[index].top - render_offset,
                             height: self.lyric_layout_cache.rows[index].height,
@@ -1559,10 +1533,11 @@ impl LyricsView {
         let cover_size = lyrics_cover_size(window);
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
 
-        match (!self.input.mid.is_empty()).then(|| self.input.mid.clone()) {
-            Some(track_mid) => {
+        match self.input.mid.as_str() {
+            "" => div().into_any_element(),
+            _ => {
                 let frame = self.backdrop_frame.clone();
-                let lyrics = self.render_lyrics_panel(&track_mid, compact, narrow, window, cx);
+                let lyrics = self.render_lyrics_panel(compact, narrow, window, cx);
                 let theme = cx.theme();
                 let lyric_foreground = theme.foreground;
                 let cover_opacity = frame.as_ref().map_or(1., |frame| frame.cover_opacity);
@@ -1718,7 +1693,6 @@ impl LyricsView {
                     })
                     .into_any_element()
             }
-            None => div().into_any_element(),
         }
     }
 
@@ -1764,7 +1738,7 @@ impl Render for LyricsView {
 mod tests {
     use super::{
         BackdropSwitch, LYRIC_COVER_SWITCH_DURATION, LYRIC_MAX_MOTION_LINES, LYRIC_SCROLL_DURATION,
-        LYRIC_TRACK_SWITCH_DURATION, LyricsContent, LyricsInput, LyricsView, lyrics,
+        LYRIC_TRACK_SWITCH_DURATION, LyricMotionState, LyricsContent, LyricsInput, LyricsView,
     };
     use crate::settings::{
         DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT, DEFAULT_LYRIC_GLOW_PERCENT, FrameRate,
@@ -1773,8 +1747,9 @@ mod tests {
         AppContext as _, Context, Entity, IntoElement, Render, RenderImage, Styled as _,
         TestAppContext, VisualTestContext, Window, font, px,
     };
+    use lyrune_lyrics as lyrics;
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn test_backdrop_switch() {
@@ -1920,7 +1895,7 @@ mod tests {
                     view.update(cx, |view, cx| {
                         view.position = position;
                         view.advance_lyric_frames(cx.background_executor().now(), false);
-                        let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                        let _ = view.render_lyrics_panel(true, false, window, cx);
                         let cache = view.cached_lyrics_panel.as_ref().unwrap();
                         (
                             cache.scroll_offset,
@@ -2007,25 +1982,20 @@ mod tests {
         assert_eq!(next.2, Duration::from_millis(1300));
     }
 
-    #[gpui::test]
-    fn test_long_lyric_jump_starts_near_target(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let (view, cx) = cx.add_window_view(|_, _| LyricsView::new(None, font(".SystemUIFont")));
-        view.update(cx, |view, cx| {
-            let now = cx.background_executor().now();
-            view.lyric_motion_anchors("test", 0, true, now);
-            for (target, expected_start) in [(2, 0.), (100, 100. - LYRIC_MAX_MOTION_LINES)] {
-                let (scroll, style) = view.lyric_motion_anchors("test", target, true, now);
-                // 起点最多离目标 N 行；近距离跳转仍从原位置开始。
-                assert_eq!((scroll, style), (expected_start, expected_start));
-                // 动画结束后落在目标行。
-                let later = now + LYRIC_SCROLL_DURATION;
-                assert_eq!(
-                    view.lyric_motion_anchors("test", target, true, later).0,
-                    target as f32
-                );
-            }
-        });
+    #[test]
+    fn test_long_lyric_jump_starts_near_target() {
+        let now = Instant::now();
+        let mut motion = None;
+        LyricMotionState::anchors(&mut motion, 0, true, now);
+        for (target, expected_start) in [(2, 0.), (100, 100. - LYRIC_MAX_MOTION_LINES)] {
+            let anchors = LyricMotionState::anchors(&mut motion, target, true, now);
+            assert_eq!(anchors, (expected_start, expected_start));
+            let later = now + LYRIC_SCROLL_DURATION;
+            assert_eq!(
+                LyricMotionState::anchors(&mut motion, target, true, later).0,
+                target as f32
+            );
+        }
     }
 
     #[gpui::test]
@@ -2048,12 +2018,12 @@ mod tests {
             cx.update(|window, cx| {
                 view.update(cx, |view, cx| {
                     view.set_input(input(true), Duration::ZERO, cx);
-                    let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                    let _ = view.render_lyrics_panel(true, false, window, cx);
                     if !visible {
                         view.set_input(input(false), Duration::ZERO, cx);
                     }
                     view.set_input(input(true), Duration::from_millis(1100), cx);
-                    let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                    let _ = view.render_lyrics_panel(true, false, window, cx);
                     view.cached_lyrics_panel.as_ref().unwrap().style_anchor
                 })
             })
@@ -2093,16 +2063,16 @@ mod tests {
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
                 view.set_input(input(), Duration::ZERO, cx);
-                let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                let _ = view.render_lyrics_panel(true, false, window, cx);
                 view.set_input(input(), Duration::from_millis(1500), cx);
-                let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                let _ = view.render_lyrics_panel(true, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.highlight_position, Duration::from_millis(1500));
                 let old_offset = cache.scroll_offset;
                 let mut next = input();
                 next.line_spacing = 120;
                 view.set_input(next, Duration::from_millis(1500), cx);
-                let _ = view.render_lyrics_panel("test", true, false, window, cx);
+                let _ = view.render_lyrics_panel(true, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert!(cache.scroll_offset > old_offset);
                 assert_eq!(cache.scroll_offset, view.lyric_layout_cache.rows[1].anchor);
@@ -2141,7 +2111,7 @@ mod tests {
                     (50, [60.2, 74.4, 89.4, 65.4]),
                 ] {
                     view.input.line_spacing = spacing;
-                    let _ = view.render_lyrics_panel("test", false, false, window, cx);
+                    let _ = view.render_lyrics_panel(false, false, window, cx);
                     for (rows, expected) in view.lyric_layout_cache.rows[..8]
                         .as_chunks::<2>()
                         .0
@@ -2173,7 +2143,7 @@ mod tests {
                 view.input.visible = true;
                 view.input.advancing = true;
                 view.reset_lyric_animation_frames();
-                let _ = view.render_lyrics_panel("test", false, false, window, cx);
+                let _ = view.render_lyrics_panel(false, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.scroll_offset, view.lyric_layout_cache.rows[50].anchor);
                 assert!(cache.rows.len() < lyrics.lines.len());
@@ -2198,7 +2168,7 @@ mod tests {
                     None,
                     None,
                 )));
-                let _ = view.render_lyrics_panel("test", false, false, window, cx);
+                let _ = view.render_lyrics_panel(false, false, window, cx);
                 let cache = view.cached_lyrics_panel.as_ref().unwrap();
                 assert_eq!(cache.rows.len(), 1);
                 assert_eq!(cache.scroll_anchor, 0.);

@@ -1,0 +1,10 @@
+[package]
+name = "lyrune-lyrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quick-xml.workspace = true
+wana_kana.workspace = true

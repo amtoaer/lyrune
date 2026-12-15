@@ -10,6 +10,7 @@ use futures_util::{
     pin_mut,
 };
 use gpui::Context;
+use lyrune_audio::AudioPlayer;
 use tokio::sync::mpsc;
 
 use super::playback::Playback;
@@ -21,7 +22,6 @@ use crate::inhibit::InhibitHandle;
 use crate::mpris::{
     MprisCommand, MprisHandle, MprisLoopStatus, MprisPlaybackStatus, MprisSnapshot, MprisTrack,
 };
-use crate::player::AudioPlayer;
 #[cfg(target_os = "linux")]
 use crate::settings::{PersistedQueueContinuation, RepeatMode};
 #[cfg(target_os = "linux")]

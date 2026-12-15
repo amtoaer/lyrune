@@ -10,7 +10,6 @@ release = true
 
 [dependencies]
 anyhow.workspace = true
-bytes.workspace = true
 directories.workspace = true
 fast_image_resize.workspace = true
 futures-util.workspace = true
@@ -24,24 +23,20 @@ image.workspace = true
 keyring.workspace = true
 lru.workspace = true
 lyrune-api.workspace = true
-lyrune-decrypt.workspace = true
+lyrune-audio.workspace = true
+lyrune-lyrics.workspace = true
 palette.workspace = true
 qrcode.workspace = true
-quick-xml.workspace = true
 rand.workspace = true
 reqwest.workspace = true
 resvg.workspace = true
-rodio.workspace = true
 rqrr.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
-stream-download.workspace = true
-symphonia.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-wana_kana.workspace = true
 xxhash-rust.workspace = true
 
 [dev-dependencies]

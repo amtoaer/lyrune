@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::response::{
     bool_field, bool_value, find_array_recursively, find_object_recursively, find_string_in_object,
-    find_string_recursively, integer_array_field, integer_field, string_field,
+    find_string_recursively, first_field, integer_field, integer_value, string_field,
 };
 use super::{Platform, ProtocolClient};
 use crate::account::is_credential_rejected;
@@ -75,53 +75,36 @@ impl ProtocolClient {
             Err(_) => None,
         };
         // 是否请求旧资料接口沿用字段存在性判断；空白值在显示字段选择时处理。
-        let primary_is_complete = primary.as_ref().is_some_and(|profile| {
-            find_string_recursively(profile, &["nickname", "nick", "userName"]).is_some()
-                && find_string_recursively(
-                    profile,
-                    &[
-                        "avatarUrl",
-                        "headurl",
-                        "headUrl",
-                        "headpic",
-                        "headPic",
-                        "logo",
-                    ],
-                )
-                .is_some()
-        });
-        let legacy = if primary_is_complete {
+        let nickname =
+            |profile: &Value| find_string_recursively(profile, &["nickname", "nick", "userName"]);
+        let avatar = |profile: &Value| {
+            find_string_recursively(
+                profile,
+                &[
+                    "avatarUrl",
+                    "headurl",
+                    "headUrl",
+                    "headpic",
+                    "headPic",
+                    "logo",
+                ],
+            )
+        };
+        let primary_name = primary.as_ref().and_then(nickname);
+        let primary_avatar = primary.as_ref().and_then(avatar);
+        let legacy = if primary_name.is_some() && primary_avatar.is_some() {
             None
         } else {
             self.fetch_legacy_profile(&current).await.ok()
         };
-        let profiles = [primary.as_ref(), legacy.as_ref()];
-
-        let nickname = profiles
-            .into_iter()
-            .flatten()
-            .find_map(|profile| {
-                find_string_recursively(profile, &["nickname", "nick", "userName"])
-                    .filter(|value| !value.trim().is_empty())
-            })
+        let nonempty = |value: &String| !value.trim().is_empty();
+        let nickname = primary_name
+            .filter(nonempty)
+            .or_else(|| legacy.as_ref().and_then(nickname).filter(nonempty))
             .unwrap_or_else(|| "QQ 音乐用户".to_owned());
-        let avatar_url = profiles
-            .into_iter()
-            .flatten()
-            .find_map(|profile| {
-                find_string_recursively(
-                    profile,
-                    &[
-                        "avatarUrl",
-                        "headurl",
-                        "headUrl",
-                        "headpic",
-                        "headPic",
-                        "logo",
-                    ],
-                )
-                .filter(|value| !value.trim().is_empty())
-            })
+        let avatar_url = primary_avatar
+            .filter(nonempty)
+            .or_else(|| legacy.as_ref().and_then(avatar).filter(nonempty))
             .map(force_https)
             .or_else(|| {
                 Some(format!(
@@ -129,7 +112,7 @@ impl ProtocolClient {
                     current.music_id
                 ))
             });
-        let id = profiles
+        let id = [primary.as_ref(), legacy.as_ref()]
             .into_iter()
             .flatten()
             .find_map(|profile| {
@@ -608,9 +591,12 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
     let high_size_bytes = integer_field(file, &["size_320mp3", "size320"]);
     let lossless_size_bytes = integer_field(file, &["size_flac", "sizeflac"]);
     let hi_res_size_bytes = integer_field(file, &["size_hires", "sizeHires"]);
-    let master_size_bytes = integer_array_field(file, &["size_new", "sizeNew"], 0);
-    let atmos_stereo_size_bytes = integer_array_field(file, &["size_new", "sizeNew"], 1);
-    let atmos_surround_size_bytes = integer_array_field(file, &["size_new", "sizeNew"], 2);
+    let sizes = first_field(file, &["size_new", "sizeNew"]).and_then(Value::as_array);
+    let [
+        master_size_bytes,
+        atmos_stereo_size_bytes,
+        atmos_surround_size_bytes,
+    ] = [0, 1, 2].map(|index| integer_value(sizes?.get(index)?));
     let artist_values = value
         .get("singer")
         .or_else(|| value.get("singers"))
@@ -786,9 +772,8 @@ fn playlist_from_detail(data: &Value, fallback: UserPlaylist) -> UserPlaylist {
     let Some(info) = find_object_recursively(data, &["dirinfo", "info"]) else {
         return fallback;
     };
-    let value = Value::Object(info.clone());
     let mut playlist =
-        parse_playlist_summary(&value, fallback.id.clone()).unwrap_or_else(|| fallback.clone());
+        parse_playlist_summary(info, fallback.id.clone()).unwrap_or_else(|| fallback.clone());
     playlist.title = fallback.title;
     playlist.cover_url = fallback.cover_url.or(playlist.cover_url);
     if playlist.description.is_empty() {

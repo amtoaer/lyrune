@@ -16,6 +16,7 @@ use lyrune_api::{
     CredentialSession, PlaylistPage, ProtocolClient, Track, UserPlaylist, UserPlaylistId,
     UserProfile,
 };
+use lyrune_audio::AudioPlayer;
 
 use super::browser::BrowserView;
 use super::navigation::{
@@ -27,7 +28,6 @@ use super::{LIBRARY_CACHE_TTL, PAGE_SIZE, page_horizontal_padding, unix_timestam
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
 use crate::library::playlist_cover;
-use crate::player::AudioPlayer;
 use crate::runtime::RUNTIME;
 use crate::settings::PersistedLibraryView;
 use crate::singleflight::SingleFlight;
@@ -551,25 +551,10 @@ impl BrowserView {
     }
 
     pub(super) fn sync_table_playback_state(&mut self, cx: &mut Context<Self>) {
-        let (playing, loading) = {
-            let table = self.track_table.read(cx);
-            self.playback
-                .read(cx)
-                .state
-                .queue
-                .as_ref()
-                .map_or((None, None), |queue| {
-                    queue.playback_indices_in(
-                        table.delegate().tracks(),
-                        self.playback.read(cx).state.current_track,
-                        self.playback.read(cx).state.load.track,
-                    )
-                })
-        };
-        let playback_active = self
-            .playback
-            .read(cx)
-            .state
+        let playback = &self.playback.read(cx).state;
+        let (playing, loading) =
+            playback.playback_indices_in(self.track_table.read(cx).delegate().tracks());
+        let playback_active = playback
             .audio
             .as_deref()
             .is_some_and(AudioPlayer::is_playing);

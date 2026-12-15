@@ -233,14 +233,19 @@ impl QmcCipher {
     pub fn decrypt(&mut self, data: &mut [u8], offset: u64) {
         match &mut self.inner {
             Cipher::Map(masks) => {
-                for (index, byte) in data.iter_mut().enumerate() {
-                    let position = offset + index as u64;
-                    let position = if position > 0x7fff {
-                        position % 0x7fff
+                let mut done = 0;
+                while done < data.len() {
+                    let position = offset + done as u64;
+                    let mask = if position <= 0x7fff {
+                        &masks[position as usize..]
                     } else {
-                        position
+                        &masks[(position % 0x7fff) as usize..0x7fff]
                     };
-                    *byte ^= masks[position as usize];
+                    let len = mask.len().min(data.len() - done);
+                    for (byte, mask) in data[done..done + len].iter_mut().zip(mask) {
+                        *byte ^= mask;
+                    }
+                    done += len;
                 }
             }
             Cipher::Rc4(rc4) => rc4.decrypt(data, offset),
@@ -405,6 +410,19 @@ mod tests {
         }
         footer[0xb8..].copy_from_slice(MAGIC);
         footer
+    }
+
+    #[test]
+    fn test_map_wrap_and_seek() {
+        let mut cipher = QmcCipher {
+            inner: Cipher::Map((0..0x8000).map(|index| index as u8).collect()),
+        };
+        let mut bytes = [0; 4];
+        cipher.decrypt(&mut bytes, 0x7ffe);
+        assert_eq!(bytes, [254, 255, 1, 2]);
+        let mut bytes = [0; 4];
+        cipher.decrypt(&mut bytes, 0xfffd);
+        assert_eq!(bytes, [254, 0, 1, 2]);
     }
 
     #[test]

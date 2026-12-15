@@ -12,15 +12,15 @@ use lyrune_api::{
     PlaylistPage, Quality, RecommendationKind, SearchAlbum, SearchPage, SearchResults, Track,
     UserPlaylist, UserPlaylistId,
 };
+use lyrune_lyrics::parse_lyrics;
 
 use super::account::Account;
 use super::animation::frame_is_due;
 use super::home::HomePageState;
-use super::lyrics::parse_lyrics;
 use super::lyrics_loading::LyricsCache;
 use super::lyrics_view::{
-    adjacent_lyric_timing, combined_lyric_frame_interval, lyric_horizontal_scroll_offset,
-    lyric_visibility_opacity,
+    adjacent_lyric_timing, combined_lyric_frame_interval, lyric_highlight_progress,
+    lyric_horizontal_scroll_offset, lyric_visibility_opacity,
 };
 use super::navigation::NavigationHistory;
 use super::navigation::{
@@ -32,10 +32,7 @@ use super::playback::{Playback, PlaybackLoad, PlaybackState};
 use super::playlists::playlist_title_is_long;
 use super::preferences::Preferences;
 use super::progress_view::format_playback_time;
-use super::queue::{
-    PlaybackQueue, canonical_queue_track_index, insert_external_track_after_current,
-    insert_track_after_current,
-};
+use super::queue::{PlaybackQueue, canonical_queue_track_index};
 use super::{RunShortcut, backdrop_coverage, bind_shortcuts};
 use crate::design::{AppFonts, ColorTheme};
 use crate::settings::{
@@ -288,9 +285,7 @@ fn test_replace_playback_queue() {
     playback.waiting_for_recommendation = true;
     playback.current_track = Some(0);
     playback.position = Duration::from_secs(42);
-    let audio_request = playback.load.invalidate();
-    playback.load.track = Some(0);
-    playback.load.autoplay = true;
+    let (audio_request, _) = playback.load.start(0, true, Instant::now());
 
     let replacement = playback.replace_queue(queue("replacement"));
     assert_ne!(replacement, first);
@@ -302,8 +297,9 @@ fn test_replace_playback_queue() {
     );
     // 换队列只结束旧补页/推荐周期；音源失效和停止仍由播放入口按原顺序完成。
     assert!(playback.load.is_current(audio_request));
-    assert_eq!(playback.load.track, Some(0));
-    assert!(playback.load.autoplay);
+    let loading = playback.load.track.unwrap();
+    assert_eq!(loading.index, 0);
+    assert!(loading.autoplay);
     assert_eq!(playback.position, Duration::from_secs(42));
     assert!(playback.shuffle);
     assert_eq!(playback.repeat_mode, RepeatMode::One);
@@ -329,7 +325,7 @@ fn test_playback_snapshot() {
     playback.current_track = Some(2);
     assert!(playback.snapshot(123).is_none());
     playback.current_track = Some(1);
-    playback.load.track = Some(1);
+    playback.load.start(1, false, Instant::now());
 
     let snapshot = playback.snapshot(123).expect("valid selected queue track");
     assert_eq!(snapshot.account_id, 123);
@@ -419,8 +415,7 @@ fn test_shuffle_toggle() {
     });
     playback.current_track = Some(1);
     playback.position = Duration::from_secs(42);
-    playback.load.track = Some(1);
-    let generation = playback.load.invalidate();
+    let (generation, _) = playback.load.start(1, false, Instant::now());
     playback.set_shuffle(true);
     let order = playback.queue.as_ref().unwrap().shuffle_order.clone();
     playback.set_shuffle(true);
@@ -430,7 +425,7 @@ fn test_shuffle_toggle() {
     assert!(playback.queue.as_ref().unwrap().shuffle_order.is_none());
     assert_eq!(playback.current_track, Some(1));
     assert_eq!(playback.position, Duration::from_secs(42));
-    assert_eq!(playback.load.track, Some(1));
+    assert_eq!(playback.load.track.unwrap().index, 1);
     assert!(playback.load.is_current(generation));
 
     // 手动选曲定位到既有随机顺序；重新开启随机才从当前歌曲重新排列。
@@ -491,9 +486,11 @@ fn test_next_at_queue_end(cx: &mut TestAppContext) {
             let last = if shuffle { 0 } else { 1 };
             playback.state.current_track = Some(last);
             for loading in [false, true] {
-                let generation = playback.state.load.invalidate();
-                playback.state.load.track = loading.then_some(last);
-                playback.state.load.autoplay = loading;
+                let generation = if loading {
+                    playback.state.load.start(last, true, Instant::now()).0
+                } else {
+                    playback.state.load.invalidate()
+                };
                 playback.state.started = !loading;
                 playback.state.position = Duration::from_secs(42);
 
@@ -504,7 +501,6 @@ fn test_next_at_queue_end(cx: &mut TestAppContext) {
                 assert!(!playback.state.started);
                 assert!(!playback.state.is_advancing());
                 assert!(playback.state.load.track.is_none());
-                assert!(!playback.state.load.autoplay);
                 assert!(!playback.state.load.is_current(generation));
             }
         }
@@ -592,11 +588,8 @@ fn test_shuffle_insertion() {
             continuation: None,
             shuffle_order: Some(vec![2, 0, 3, 1]),
         };
-        let index = insert_external_track_after_current(
-            &mut queue,
-            Some(current),
-            Arc::new(track(inserted)),
-        );
+        let index =
+            queue.insert_external_track_after_current(Some(current), Arc::new(track(inserted)));
         assert_eq!(queue.tracks[index].mid, inserted);
         let actual = queue
             .shuffle_order
@@ -662,18 +655,21 @@ fn test_shuffle_restore() {
         3
     );
 
-    let mut invalid = snapshot.clone();
-    invalid.queue_shuffle_order = Some(vec![0, 0, 2, 4]);
-    restored.restore_queue(invalid).unwrap();
-    let mut indices = restored
-        .queue
-        .as_ref()
-        .unwrap()
-        .shuffle_order
-        .clone()
-        .unwrap();
-    indices.sort_unstable();
-    assert_eq!(indices, [0, 1, 2, 3]);
+    for order in [vec![0, 1, 2], vec![0, 0, 2, 3], vec![0, 1, 2, 4]] {
+        let mut invalid = snapshot.clone();
+        invalid.queue_shuffle_order = Some(order);
+        restored.restore_queue(invalid).unwrap();
+        let mut indices = restored
+            .queue
+            .as_ref()
+            .unwrap()
+            .shuffle_order
+            .clone()
+            .unwrap();
+        assert_eq!(indices[0], index);
+        indices.sort_unstable();
+        assert_eq!(indices, [0, 1, 2, 3]);
+    }
 
     settings.shuffle = false;
     let mut sequential = PlaybackState::new(None, &settings);
@@ -688,9 +684,7 @@ fn test_shuffle_restore() {
 fn playback_load_preserves_intent_until_cleared() {
     for autoplay in [true, false] {
         let mut load = PlaybackLoad::default();
-        let original = load.invalidate();
-        load.track = Some(2);
-        load.autoplay = autoplay;
+        let (original, _) = load.start(2, autoplay, Instant::now());
 
         // 同一首歌在加载中切换音质，索引未变也必须拒绝旧结果。
         let old_request = load.cancel.clone();
@@ -699,12 +693,12 @@ fn playback_load_preserves_intent_until_cleared() {
         assert!(!load.cancel.is_cancelled());
         assert!(!load.is_current(original));
         assert!(load.is_current(replacement));
-        assert_eq!(load.track, Some(2));
-        assert_eq!(load.autoplay, autoplay);
+        let loading = load.track.unwrap();
+        assert_eq!(loading.index, 2);
+        assert_eq!(loading.autoplay, autoplay);
 
         load.clear();
-        assert_eq!(load.track, None);
-        assert!(!load.autoplay);
+        assert!(load.track.is_none());
         assert!(!load.is_current(original));
         assert!(load.is_current(replacement));
     }
@@ -713,20 +707,17 @@ fn playback_load_preserves_intent_until_cleared() {
 #[test]
 fn playback_load_rejects_requests_across_restarts() {
     let mut load = PlaybackLoad::default();
-    let original = load.invalidate();
-    load.track = Some(0);
-    load.autoplay = true;
+    let (original, _) = load.start(0, true, Instant::now());
 
     // 停止或退出先使请求失效，之后清理；下一次开始不能复用旧版本。
     load.invalidate();
     load.clear();
     assert!(!load.is_current(original));
 
-    let restarted = load.invalidate();
-    load.track = Some(0);
+    let (restarted, _) = load.start(0, false, Instant::now());
     assert!(!load.is_current(original));
     assert!(load.is_current(restarted));
-    assert!(!load.autoplay);
+    assert!(!load.track.unwrap().autoplay);
 }
 
 #[test]
@@ -734,12 +725,10 @@ fn test_audio_waits_for_current_track_presentation() {
     use tokio::sync::oneshot::error::TryRecvError;
 
     let mut load = PlaybackLoad::default();
-    let old = load.invalidate();
-    let mut superseded = load.wait_for_presentation(Instant::now());
+    let (old, mut superseded) = load.start(0, true, Instant::now());
     assert_eq!(superseded.try_recv(), Err(TryRecvError::Empty));
 
-    let current = load.invalidate();
-    let mut prepared = load.wait_for_presentation(Instant::now());
+    let (current, mut prepared) = load.start(1, true, Instant::now());
     assert_eq!(superseded.try_recv(), Err(TryRecvError::Closed));
     assert!(!load.is_current(old));
     load.present(old);
@@ -865,18 +854,13 @@ fn prefers_qrc_word_timing_and_preserves_lyric_parentheses() {
     assert_eq!(lyrics.lines[0].start, Duration::from_secs(1));
     assert_eq!(lyrics.lines[0].text, "青い空（そら）");
     assert_eq!(lyrics.lines[0].words.len(), 3);
-    assert_eq!(
-        lyrics.lines[0].words[0].highlight_progress(Duration::from_millis(999)),
-        0.
-    );
-    assert!(
-        (lyrics.lines[0].words[0].highlight_progress(Duration::from_millis(1_100)) - 1. / 3.).abs()
-            < f32::EPSILON
-    );
-    assert_eq!(
-        lyrics.lines[0].words[2].highlight_progress(Duration::from_millis(1_700)),
-        1.
-    );
+    let progress = |index: usize, ms| {
+        let word = &lyrics.lines[0].words[index];
+        lyric_highlight_progress(word.start, word.end, Duration::from_millis(ms))
+    };
+    assert_eq!(progress(0, 999), 0.);
+    assert!((progress(0, 1_100) - 1. / 3.).abs() < f32::EPSILON);
+    assert_eq!(progress(2, 1_700), 1.);
     assert_eq!(lyrics.lines[0].translation.as_deref(), Some("蓝色天空"));
     assert_eq!(lyrics.active_index(Duration::from_millis(1_999)), Some(0));
     assert_eq!(lyrics.active_index(Duration::from_secs(2)), Some(1));
@@ -1397,30 +1381,6 @@ fn search_categories_follow_the_product_order() {
 }
 
 #[test]
-fn search_track_is_inserted_after_the_current_track() {
-    let mut tracks = vec![Arc::new(track("A")), Arc::new(track("B"))];
-
-    let inserted = insert_track_after_current(&mut tracks, Some(0), Arc::new(track("C")));
-
-    assert_eq!(inserted, 1);
-    assert_eq!(mids(&tracks), ["A", "C", "B"]);
-}
-
-#[test]
-fn existing_search_track_is_moved_without_duplication() {
-    let mut tracks = vec![
-        Arc::new(track("C")),
-        Arc::new(track("A")),
-        Arc::new(track("B")),
-    ];
-
-    let inserted = insert_track_after_current(&mut tracks, Some(1), Arc::new(track("C")));
-
-    assert_eq!(inserted, 1);
-    assert_eq!(mids(&tracks), ["A", "C", "B"]);
-}
-
-#[test]
 fn queue_playback_markers_follow_page_order() {
     let queue = PlaybackQueue {
         playlist_id: UserPlaylistId::Liked,
@@ -1499,12 +1459,14 @@ fn search_insertion_prevents_reusing_the_source_playlist_queue() {
         shuffle_order: None,
     };
 
-    let inserted =
-        insert_external_track_after_current(&mut queue, Some(0), Arc::new(track("search")));
+    let inserted = queue.insert_external_track_after_current(Some(0), Arc::new(track("search")));
 
     assert_eq!(inserted, 1);
     assert_eq!(mids(&queue.tracks), ["A", "search", "B"]);
     assert!(queue.modified);
+    let moved = queue.insert_external_track_after_current(Some(1), Arc::new(track("A")));
+    assert_eq!(moved, 1);
+    assert_eq!(mids(&queue.tracks), ["search", "A", "B"]);
     assert_eq!(
         canonical_queue_track_index(&queue, &playlist_id, &queue.tracks, "B"),
         None

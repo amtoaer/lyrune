@@ -2194,13 +2194,13 @@ mod tests {
 
         let switch = cx.debug_bounds("sync-playback-history").unwrap().center();
         cx.simulate_click(switch, gpui::Modifiers::none());
-        assert_eq!(sync.take(), Some(true));
+        assert_eq!(sync.take(), Some(false));
         preferences.update(cx, |preferences, cx| {
-            preferences.settings.sync_playback_history = true;
+            preferences.settings.sync_playback_history = false;
             cx.notify();
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_click(switch, gpui::Modifiers::none());
-        assert_eq!(sync.take(), Some(false));
+        assert_eq!(sync.take(), Some(true));
     }
 }

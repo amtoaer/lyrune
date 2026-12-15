@@ -462,12 +462,12 @@ impl Default for AppSettings {
             navigation_history_limit: DEFAULT_NAVIGATION_HISTORY_LIMIT,
             shortcuts: Shortcuts::default(),
             playback_quality: Quality::default(),
-            sync_playback_history: false,
+            sync_playback_history: true,
             shuffle: false,
             repeat_mode: RepeatMode::Off,
-            lyric_highlight_frame_rate: FrameRate::Fps30,
+            lyric_highlight_frame_rate: FrameRate::Display,
             lyric_scroll_frame_rate: FrameRate::Display,
-            progress_frame_rate: FrameRate::Fps60,
+            progress_frame_rate: FrameRate::Fps30,
             last_library_view: None,
             current_playback: None,
             window_size: None,
@@ -960,12 +960,12 @@ mod tests {
             DEFAULT_NAVIGATION_HISTORY_LIMIT
         );
         assert_eq!(settings.playback_quality, Quality::Standard);
-        assert!(!settings.sync_playback_history);
+        assert!(settings.sync_playback_history);
         assert!(!settings.shuffle);
         assert_eq!(settings.repeat_mode, RepeatMode::Off);
-        assert_eq!(settings.lyric_highlight_frame_rate, FrameRate::Fps30);
+        assert_eq!(settings.lyric_highlight_frame_rate, FrameRate::Display);
         assert_eq!(settings.lyric_scroll_frame_rate, FrameRate::Display);
-        assert_eq!(settings.progress_frame_rate, FrameRate::Fps60);
+        assert_eq!(settings.progress_frame_rate, FrameRate::Fps30);
         assert_eq!(settings.last_library_view, None);
         assert_eq!(settings.current_playback, None);
         assert_eq!(settings.window_size, None);
@@ -1183,7 +1183,7 @@ mod tests {
                 next_track_shortcut: Some("ctrl-;".into()),
             },
             playback_quality: Quality::HiRes,
-            sync_playback_history: true,
+            sync_playback_history: false,
             shuffle: true,
             repeat_mode: RepeatMode::All,
             lyric_highlight_frame_rate: FrameRate::Fps120,
@@ -1397,7 +1397,7 @@ mod tests {
 
         assert_eq!(settings.lyric_highlight_frame_rate, FrameRate::Fps120);
         assert_eq!(settings.lyric_scroll_frame_rate, FrameRate::Display);
-        assert_eq!(settings.progress_frame_rate, FrameRate::Fps60);
+        assert_eq!(settings.progress_frame_rate, FrameRate::Fps30);
     }
 
     #[test]

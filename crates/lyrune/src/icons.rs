@@ -87,6 +87,18 @@ pub enum MediaIcon {
     WindowRestore,
     WindowClose,
     Settings,
+    Palette,
+    Sun,
+    Moon,
+    Monitor,
+    Typography,
+    Waveform,
+    Storage,
+    Cloud,
+    Landscape,
+    Motion,
+    Gauge,
+    Keyboard,
     Heart,
     HeartFilled,
     Volume,
@@ -150,6 +162,34 @@ impl MediaIcon {
             Self::WindowClose => r#"<path d="m6 6 12 12M18 6 6 18"/>"#,
             Self::Settings => {
                 r#"<path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>"#
+            }
+            Self::Palette => {
+                r#"<path d="M12 3a9 9 0 1 0 0 18c2 0 3-1 2-3s0-3 2-3h2c6 0 4-12-6-12ZM7 11h.1M10 7h.1M15 7h.1M18 11h.1"/>"#
+            }
+            Self::Sun => {
+                r#"<circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>"#
+            }
+            Self::Moon => r#"<path d="M21 14A9 9 0 1 1 10 3a7 7 0 0 0 11 11Z"/>"#,
+            Self::Monitor => {
+                r#"<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4m-5 0h10"/>"#
+            }
+            Self::Typography => r#"<path d="M4 7V4h16v3M12 4v16m-4 0h8"/>"#,
+            Self::Waveform => r#"<path d="M3 10v4M7.5 6v12M12 3v18m4.5-14v10M21 9v6"/>"#,
+            Self::Storage => {
+                r#"<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/>"#
+            }
+            Self::Cloud => {
+                r#"<path d="M7 18a5 5 0 0 1 0-10 6 6 0 0 1 12 2 4 4 0 0 1 0 8M12 21V11m-4 4 4-4 4 4"/>"#
+            }
+            Self::Landscape => {
+                r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 16 5-5 5 5 4-4 4 4"/><circle cx="15" cy="8" r="1"/>"#
+            }
+            Self::Motion => r#"<path d="M3 18c9 0 7-12 18-12M3 12h4m10 0h4M3 6h7m4 12h7"/>"#,
+            Self::Gauge => {
+                r#"<path d="M4 18a10 10 0 1 1 16 0H4ZM12 14l5-6M7 12H6m2-4-1-1m5 0V5"/>"#
+            }
+            Self::Keyboard => {
+                r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 9h1m3 0h1m3 0h1m3 0h.1M6 12h1m3 0h1m3 0h1m3 0h.1M8 15h8"/>"#
             }
             Self::Heart => {
                 r#"<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>"#

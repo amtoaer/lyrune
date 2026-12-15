@@ -25,7 +25,6 @@ const LYRIC_SCROLL_DURATION: Duration = Duration::from_millis(360);
 const LYRIC_STYLE_DURATION: Duration = Duration::from_millis(240);
 // 跑得太远的跳转会快到分不清方向：动画起点最多离目标这么多行，再按正常速度滚过去。
 const LYRIC_MAX_MOTION_LINES: f32 = 8.;
-pub(super) const LYRIC_EXPANSION_DURATION: Duration = Duration::from_millis(480);
 const LYRIC_TRACK_SWITCH_DURATION: Duration = Duration::from_millis(420);
 const LYRIC_COVER_SWITCH_DURATION: Duration = Duration::from_millis(300);
 

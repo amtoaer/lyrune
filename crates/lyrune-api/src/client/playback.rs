@@ -5,12 +5,12 @@ use reqwest::header::{COOKIE, REFERER};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use super::ProtocolClient;
 use super::cdn::{
     DEFAULT_STREAM_DOMAIN, append_unique_domain, append_unique_domains, playback_stream_domains,
     playback_urls,
 };
 use super::response::{integer_field, optional_integer, optional_string};
+use super::{Platform, ProtocolClient};
 use crate::{CredentialSession, PlaybackOption, Quality, Track};
 
 const EVKEY_API_URL: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
@@ -59,7 +59,7 @@ impl ProtocolClient {
         Ok(options)
     }
 
-    async fn playback_options_for(
+    pub(super) async fn playback_options_for(
         &self,
         credential: &CredentialSession,
         track: &Track,
@@ -95,7 +95,7 @@ impl ProtocolClient {
                 }),
                 credential,
                 &current,
-                None,
+                Platform::Desktop,
             )
             .await
             .with_context(|| format!("无法获取“{}”的播放地址", track.title))?;

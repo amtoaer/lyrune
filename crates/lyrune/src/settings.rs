@@ -419,6 +419,7 @@ pub struct AppSettings {
     #[serde(flatten)]
     pub(crate) shortcuts: Shortcuts,
     pub playback_quality: Quality,
+    pub sync_playback_history: bool,
     pub shuffle: bool,
     pub repeat_mode: RepeatMode,
     #[serde(alias = "lyric_frame_rate")]
@@ -460,6 +461,7 @@ impl Default for AppSettings {
             navigation_history_limit: DEFAULT_NAVIGATION_HISTORY_LIMIT,
             shortcuts: Shortcuts::default(),
             playback_quality: Quality::default(),
+            sync_playback_history: false,
             shuffle: false,
             repeat_mode: RepeatMode::Off,
             lyric_highlight_frame_rate: FrameRate::Fps30,
@@ -908,6 +910,7 @@ mod tests {
     fn track(mid: &str) -> Track {
         Track {
             song_id: None,
+            singer_id: None,
             song_type: 0,
             mid: mid.to_owned(),
             media_mid: None,
@@ -956,6 +959,7 @@ mod tests {
             DEFAULT_NAVIGATION_HISTORY_LIMIT
         );
         assert_eq!(settings.playback_quality, Quality::Standard);
+        assert!(!settings.sync_playback_history);
         assert!(!settings.shuffle);
         assert_eq!(settings.repeat_mode, RepeatMode::Off);
         assert_eq!(settings.lyric_highlight_frame_rate, FrameRate::Fps30);
@@ -1057,6 +1061,7 @@ mod tests {
                 ..Shortcuts::default()
             },
             playback_quality: Quality::High,
+            sync_playback_history: false,
             shuffle: false,
             repeat_mode: RepeatMode::Off,
             lyric_highlight_frame_rate: FrameRate::Fps30,
@@ -1177,6 +1182,7 @@ mod tests {
                 next_track_shortcut: Some("ctrl-;".into()),
             },
             playback_quality: Quality::HiRes,
+            sync_playback_history: true,
             shuffle: true,
             repeat_mode: RepeatMode::All,
             lyric_highlight_frame_rate: FrameRate::Fps120,
@@ -1221,6 +1227,10 @@ mod tests {
         assert_eq!(
             restored.check_updates_on_startup,
             expected.check_updates_on_startup
+        );
+        assert_eq!(
+            restored.sync_playback_history,
+            expected.sync_playback_history
         );
         assert_eq!(restored.tray_icon_style, expected.tray_icon_style);
         assert_eq!(restored.window_decoration, expected.window_decoration);

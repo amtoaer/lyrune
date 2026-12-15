@@ -672,15 +672,11 @@ impl LyruneView {
             self.playback
                 .update(cx, |playback, cx| playback.persist_current_playback(cx));
         }
-        self.playback.update(cx, |playback, _| {
-            if let Some(audio) = playback.state.audio.take() {
-                audio.stop();
-            }
-        });
+        self.playback.update(cx, |playback, _| playback.shutdown());
         self.preferences
             .update(cx, |preferences, _| preferences.finish());
         self.playback
-            .update(cx, |playback, _| playback.stop_maintenance());
+            .update(cx, |playback, _| playback.finish_background_tasks());
     }
 
     pub(super) fn inactive_window_frame_interval(&self, cx: &App) -> Option<Duration> {

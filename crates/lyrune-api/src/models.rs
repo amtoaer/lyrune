@@ -196,6 +196,7 @@ pub struct SearchResults {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Track {
     pub song_id: Option<u64>,
+    pub singer_id: Option<u64>,
     #[serde(default)]
     pub song_type: u64,
     pub mid: String,

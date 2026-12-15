@@ -43,6 +43,7 @@ ksni = { version = "0.3.7", features = ["blocking"] }
 lru = "0.18.5"
 lyrune-api = { path = "crates/lyrune-api" }
 lyrune-decrypt = { path = "crates/lyrune-decrypt" }
+md-5 = "0.11"
 mpris-server = { version = "0.10.0", default-features = false, features = ["tokio"] }
 palette = { version = "0.7.7", default-features = false, features = ["std"] }
 qrcode = { version = "0.14", default-features = false, features = ["image"] }

@@ -2,7 +2,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use rand::RngExt;
-use reqwest::header::{COOKIE, REFERER};
 use serde_json::{Value, json};
 
 use super::library::{
@@ -10,17 +9,11 @@ use super::library::{
     singer_cover_url,
 };
 use super::response::{find_array_recursively, integer_field, string_field};
-use super::{ProtocolClient, is_credential_rejection_code};
-use crate::account::CredentialError;
+use super::{Platform, ProtocolClient};
 use crate::{
     CredentialSession, SearchAlbum, SearchArtist, SearchPage, SearchResults, Track, UserPlaylist,
     UserPlaylistId,
 };
-
-const MOBILE_SEARCH_API_URL: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
-const MOBILE_SEARCH_CLIENT_VERSION: u64 = 13_020_508;
-const MOBILE_SEARCH_QIMEI36: &str = "6c9d3cd110abca9b16311cee10001e717614";
-const MOBILE_SEARCH_UID: &str = "3931641530";
 
 const SEARCH_ID_E_BASE: u64 = 18_014_398_509_481_984;
 const SEARCH_ID_N_BASE: u64 = 4_294_967_296;
@@ -74,8 +67,25 @@ impl ProtocolClient {
     ) -> Result<SearchPage<Track>> {
         let limit = limit.clamp(1, 50);
         let data = self
-            .mobile_search_data(credential, query, offset, limit)
-            .await?;
+            .call(
+                "music.search.SearchCgiService",
+                "DoSearchForQQMusicMobile",
+                json!({
+                    "searchid": get_search_id(),
+                    "query": query.trim(),
+                    "search_type": 0,
+                    "num_per_page": limit,
+                    "page_num": offset / limit + 1,
+                    "highlight": 1,
+                    "grp": 1,
+                    "selectors": {},
+                    "vec_selectors": [],
+                }),
+                credential,
+                Platform::Android,
+            )
+            .await
+            .context("QQ 音乐移动端搜索请求失败")?;
         parse_mobile_search_songs(&data, offset, limit).context("QQ 音乐单曲搜索结果格式发生了变化")
     }
 
@@ -140,7 +150,7 @@ impl ProtocolClient {
                     "order": 1,
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .with_context(|| format!("无法加载歌手“{}”的专辑", artist.name))?;
@@ -170,93 +180,10 @@ impl ProtocolClient {
                 "searchid": get_search_id(),
             }),
             credential,
-            None,
+            Platform::Desktop,
         )
         .await
         .with_context(|| format!("无法搜索 QQ 音乐中的“{}”", query.trim()))
-    }
-
-    async fn mobile_search_data(
-        &self,
-        credential: &CredentialSession,
-        query: &str,
-        offset: u64,
-        limit: u64,
-    ) -> Result<Value> {
-        let current = credential.ensure_fresh().await?;
-        let page = offset / limit + 1;
-        let body = json!({
-            "comm": {
-                "ct": "11",
-                "cv": MOBILE_SEARCH_CLIENT_VERSION,
-                "v": MOBILE_SEARCH_CLIENT_VERSION,
-                "QIMEI36": MOBILE_SEARCH_QIMEI36,
-                "tmeAppID": "qqmusic",
-                "format": "json",
-                "inCharset": "utf-8",
-                "outCharset": "utf-8",
-                "uid": MOBILE_SEARCH_UID,
-                "qq": current.music_id.to_string(),
-                "authst": current.music_key.clone(),
-                "tmeLoginType": current.login_type.to_string(),
-            },
-            "req_0": {
-                "module": "music.search.SearchCgiService",
-                "method": "DoSearchForQQMusicMobile",
-                "param": {
-                    "searchid": get_search_id(),
-                    "query": query.trim(),
-                    "search_type": 0,
-                    "num_per_page": limit,
-                    "page_num": page,
-                    "highlight": 1,
-                    "grp": 1,
-                    "selectors": {},
-                    "vec_selectors": [],
-                },
-            },
-        });
-        let mut response = self
-            .client
-            .post(MOBILE_SEARCH_API_URL)
-            .header(COOKIE, current.cookie())
-            .header(REFERER, "https://y.qq.com/")
-            .header(
-                "User-Agent",
-                format!("QQMusic {MOBILE_SEARCH_CLIENT_VERSION}(android 10)"),
-            )
-            .json(&body)
-            .send()
-            .await
-            .context("QQ 音乐移动端搜索请求失败")?
-            .error_for_status()
-            .context("QQ 音乐移动端搜索请求被拒绝")?
-            .json::<Value>()
-            .await
-            .context("QQ 音乐移动端搜索响应不是有效 JSON")?;
-        let global_code = integer_field(&response, &["code"]).unwrap_or_default();
-        if global_code != 0 {
-            if is_credential_rejection_code(global_code) {
-                credential.revoke();
-                return Err(CredentialError::Rejected { code: global_code }.into());
-            }
-            bail!("QQ 音乐移动端搜索返回错误码 {global_code}");
-        }
-        let request = response
-            .get_mut("req_0")
-            .context("QQ 音乐移动端搜索响应缺少 req_0")?;
-        let request_code = integer_field(request, &["code"]).unwrap_or_default();
-        if request_code != 0 {
-            if is_credential_rejection_code(request_code) {
-                credential.revoke();
-                return Err(CredentialError::Rejected { code: request_code }.into());
-            }
-            bail!("QQ 音乐移动端搜索返回错误码 {request_code}");
-        }
-        request
-            .get_mut("data")
-            .map(Value::take)
-            .context("QQ 音乐移动端搜索响应缺少 data")
     }
 }
 

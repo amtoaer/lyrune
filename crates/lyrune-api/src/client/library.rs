@@ -5,11 +5,11 @@ use reqwest::header::{COOKIE, REFERER};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::ProtocolClient;
 use super::response::{
     bool_field, bool_value, find_array_recursively, find_object_recursively, find_string_in_object,
     find_string_recursively, integer_array_field, integer_field, string_field,
 };
+use super::{Platform, ProtocolClient};
 use crate::account::is_credential_rejected;
 use crate::signing::hash33;
 use crate::{
@@ -39,7 +39,7 @@ impl ProtocolClient {
             "Logout",
             json!({}),
             credential,
-            Some(json!({ "tmeLoginType": credential.login_type })),
+            Platform::Desktop,
         )
         .await
         .map(|_| ())
@@ -51,7 +51,7 @@ impl ProtocolClient {
             "GetLoginUserInfo",
             json!({}),
             credential,
-            None,
+            Platform::Desktop,
         )
         .await
         .map(|_| ())
@@ -66,7 +66,7 @@ impl ProtocolClient {
                 json!({}),
                 credential,
                 &current,
-                None,
+                Platform::Desktop,
             )
             .await
         {
@@ -163,7 +163,7 @@ impl ProtocolClient {
                     json!({ "uin": current.music_id.to_string() }),
                     credential,
                     &current,
-                    None,
+                    Platform::Desktop,
                 )
                 .await
                 .context("无法加载用户创建的 QQ 音乐歌单")
@@ -212,7 +212,7 @@ impl ProtocolClient {
                     }),
                     credential,
                     current,
-                    None,
+                    Platform::Desktop,
                 )
                 .await
                 .context("无法加载用户收藏的 QQ 音乐歌单")?;
@@ -246,7 +246,7 @@ impl ProtocolClient {
                     "Size": limit,
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .context("无法加载 QQ 音乐推荐歌单")?;
@@ -270,7 +270,7 @@ impl ProtocolClient {
                     "EntranceSongs": [],
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .context("无法加载 QQ 音乐专属雷达")?;
@@ -302,7 +302,7 @@ impl ProtocolClient {
                     "song_ids": [],
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .context("无法加载 QQ 音乐猜你喜欢")?;
@@ -324,7 +324,7 @@ impl ProtocolClient {
                 let data = self.call(
                     "music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo",
                     json!({ "dirid": 202, "optype": 3, "tag": 1, "userinfo": 0, "pic_dpi": 300 }),
-                    credential, None,
+                    credential, Platform::Desktop,
                 ).await.context("无法加载 QQ 音乐每日 30 首")?;
                 return parse_daily_page(data, playlist);
             }
@@ -344,7 +344,7 @@ impl ProtocolClient {
                         "order": 1,
                     }),
                     credential,
-                    None,
+                    Platform::Desktop,
                 )
                 .await
             }
@@ -359,7 +359,7 @@ impl ProtocolClient {
                         "order": 2,
                     }),
                     credential,
-                    None,
+                    Platform::Desktop,
                 )
                 .await
             }
@@ -385,7 +385,7 @@ impl ProtocolClient {
                 "IsSongFanByMid",
                 json!({ "v_songMid": [mid] }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .with_context(|| format!("无法读取歌曲 {mid} 的喜欢状态"))?;
@@ -414,7 +414,7 @@ impl ProtocolClient {
                     }],
                 }),
                 credential,
-                None,
+                Platform::Desktop,
             )
             .await
             .with_context(|| {
@@ -476,7 +476,7 @@ impl ProtocolClient {
             param,
             credential,
             &current,
-            None,
+            Platform::Desktop,
         )
         .await
     }
@@ -660,6 +660,9 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
 
     Ok(Track {
         song_id: integer_field(value, &["id", "songid", "songId"]),
+        singer_id: artist_values
+            .and_then(|artists| artists.first())
+            .and_then(|artist| integer_field(artist, &["id", "singerID", "singerId"])),
         song_type: integer_field(value, &["type", "songtype", "songType"]).unwrap_or_default(),
         mid,
         media_mid,

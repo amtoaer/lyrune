@@ -1,5 +1,7 @@
 //! 设置页面及偏好的即时生效；序列化格式、默认值和磁盘保存由 crate::settings 管理。
 
+mod visuals;
+
 use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Selectable as _, StyledExt as _,
@@ -9,6 +11,7 @@ use gpui_component::{
     kbd::Kbd,
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
+    slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
@@ -19,9 +22,11 @@ use lyrune_audio::audio_cache_limit_bytes;
 use super::preferences::Preferences;
 use super::{LyruneView, bind_shortcuts, home_content_width, page_horizontal_padding};
 use crate::design::{self, ColorTheme};
+use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
-    AppSettings, ColorThemeMode, FrameRate, HomeEntry, MAX_IMAGE_CACHE_CAPACITY,
-    MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_SCALE_PERCENT, MAX_NAVIGATION_HISTORY_LIMIT,
+    AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricTransition, LyricTransitionCurve,
+    LyricTransitionStyle, MAX_IMAGE_CACHE_CAPACITY, MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
+    MAX_LYRIC_SCALE_PERCENT, MAX_LYRIC_TRANSITION_MS, MAX_NAVIGATION_HISTORY_LIMIT,
     MIN_SCALE_PERCENT, ShortcutAction, Shortcuts, TrayIconStyle, WindowDecoration,
     default_lyric_font_families, default_monospace_font_families, default_ui_font_families,
     parse_font_families, parse_shortcut,
@@ -38,6 +43,8 @@ struct SettingsInputs {
     lyric_line_spacing: Entity<InputState>,
     lyric_glow: Entity<InputState>,
     lyric_background_blur: Entity<InputState>,
+    lyric_transition_duration: Entity<InputState>,
+    duration_slider: Entity<SliderState>,
 }
 
 impl SettingsInputs {
@@ -101,28 +108,19 @@ impl SettingsInputs {
         };
         let lyric_font_scale_input = scale_input(settings.lyric_font_scale, window, cx);
         let lyric_line_spacing_input = scale_input(settings.lyric_line_spacing, window, cx);
-        let lyric_glow_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_glow_percent.to_string())
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: None,
-                })
-                .validate(|value, _| value.parse::<u32>().is_ok())
-                .min(0.)
-                .max(100.)
-        });
-        let lyric_background_blur_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(settings.lyric_background_blur_percent.to_string())
-                .mask_pattern(MaskPattern::Number {
-                    separator: None,
-                    fraction: None,
-                })
-                .validate(|value, _| value.parse::<u32>().is_ok())
-                .min(1.)
-                .max(MAX_LYRIC_BACKGROUND_BLUR_PERCENT as f64)
-        });
+        let mut bounded_input = |value: u32, min: u32, max: u32| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(value.to_string())
+                    .mask_pattern(MaskPattern::Number {
+                        separator: None,
+                        fraction: None,
+                    })
+                    .validate(|value, _| value.parse::<u32>().is_ok())
+                    .min(f64::from(min))
+                    .max(f64::from(max))
+            })
+        };
         Self {
             ui_font: ui_font_input,
             monospace_font: monospace_font_input,
@@ -132,8 +130,24 @@ impl SettingsInputs {
             navigation_history_limit: navigation_history_limit_input,
             lyric_font_scale: lyric_font_scale_input,
             lyric_line_spacing: lyric_line_spacing_input,
-            lyric_glow: lyric_glow_input,
-            lyric_background_blur: lyric_background_blur_input,
+            lyric_glow: bounded_input(settings.lyric_glow_percent, 0, 100),
+            lyric_background_blur: bounded_input(
+                settings.lyric_background_blur_percent,
+                1,
+                MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
+            ),
+            lyric_transition_duration: bounded_input(
+                settings.lyric_transition.duration_ms,
+                0,
+                MAX_LYRIC_TRANSITION_MS,
+            ),
+            duration_slider: cx.new(|_| {
+                SliderState::new()
+                    .min(0.)
+                    .max(MAX_LYRIC_TRANSITION_MS as f32)
+                    .step(20.)
+                    .default_value(settings.lyric_transition.duration_ms as f32)
+            }),
         }
     }
 
@@ -173,6 +187,7 @@ pub(super) enum SettingsAction {
     ProgressRate(FrameRate),
     HighlightRate(FrameRate),
     ScrollRate(FrameRate),
+    LyricTransition(LyricTransition),
     AudioCacheLimit(u64),
     ImageCacheCapacity(usize),
     HistoryLimit(usize),
@@ -308,9 +323,21 @@ impl SettingsPage {
             &self.settings_inputs.lyric_line_spacing,
             &self.settings_inputs.lyric_glow,
             &self.settings_inputs.lyric_background_blur,
+            &self.settings_inputs.lyric_transition_duration,
         ] {
             input.update(cx, |input, cx| input.attach_window(window, cx));
         }
+        self._input_subscriptions.push(cx.subscribe_in(
+            &self.settings_inputs.duration_slider,
+            window,
+            |this, _, event: &SliderEvent, window, cx| {
+                let (value, commit) = match event {
+                    SliderEvent::Change(value) => (value, false),
+                    SliderEvent::Release(value) => (value, true),
+                };
+                this.set_duration(value.end() as u32, commit, window, cx);
+            },
+        ));
         type ApplyNumberSetting = fn(&mut SettingsPage, &mut Window, &mut Context<SettingsPage>);
         let numeric_inputs: [(_, _, _, ApplyNumberSetting); _] = [
             (
@@ -354,6 +381,12 @@ impl SettingsPage {
                 1.,
                 1.,
                 Self::apply_lyric_background_settings,
+            ),
+            (
+                &self.settings_inputs.lyric_transition_duration,
+                20.,
+                0.,
+                Self::apply_lyric_transition_duration,
             ),
         ];
         for (input, step, min, apply) in numeric_inputs {
@@ -566,6 +599,47 @@ impl SettingsPage {
         });
     }
 
+    fn apply_lyric_transition_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = &self.settings_inputs.lyric_transition_duration;
+        let duration = input
+            .read(cx)
+            .value()
+            .parse::<u32>()
+            .unwrap_or(
+                self.preferences
+                    .read(cx)
+                    .settings
+                    .lyric_transition
+                    .duration_ms,
+            )
+            .min(MAX_LYRIC_TRANSITION_MS);
+        self.settings_inputs
+            .duration_slider
+            .update(cx, |slider, cx| {
+                slider.set_value(duration as f32, window, cx);
+            });
+        self.set_duration(duration, true, window, cx);
+    }
+
+    fn set_duration(
+        &self,
+        duration_ms: u32,
+        commit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_inputs
+            .lyric_transition_duration
+            .update(cx, |input, cx| {
+                input.set_value(duration_ms.to_string(), window, cx);
+            });
+        if commit {
+            let mut transition = self.preferences.read(cx).settings.lyric_transition;
+            transition.duration_ms = duration_ms;
+            cx.emit(SettingsAction::LyricTransition(transition));
+        }
+    }
+
     fn apply_font_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ui = parse_font_families(self.settings_inputs.ui_font.read(cx).value().as_ref());
         let monospace = parse_font_families(
@@ -610,106 +684,639 @@ impl SettingsPage {
     }
 }
 
-impl Render for SettingsPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(test)]
-        {
-            self.render_count += 1;
-        }
-        let compact = window.viewport_size().width < px(1120.);
-        let narrow = window.viewport_size().width < px(900.);
-        let theme = cx.theme().clone();
-        let tab = self.tab;
-        let update_check_in_progress = *self.update_check_in_progress.read(cx);
+fn heading(icon: MediaIcon, title: &'static str, cx: &App) -> Div {
+    h_flex()
+        .gap_2()
+        .font_semibold()
+        .child(tinted_media_icon(
+            icon,
+            cx.theme().secondary_foreground,
+            px(17.),
+        ))
+        .child(title)
+}
+
+fn hint(text: &'static str, cx: &App) -> Div {
+    div()
+        .text_xs()
+        .text_color(cx.theme().secondary_foreground)
+        .child(text)
+}
+
+fn field(label: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    v_flex()
+        .min_w_0()
+        .gap_2()
+        .child(hint(label, cx))
+        .child(control)
+}
+
+fn section(cx: &App) -> Div {
+    v_flex()
+        .gap_3()
+        .border_t_1()
+        .border_color(cx.theme().border)
+        .pt_5()
+}
+
+fn grid(columns: u16) -> Div {
+    div().grid().grid_cols(columns).w_full().gap_4()
+}
+
+fn number_setting(
+    label: &'static str,
+    input: &Entity<InputState>,
+    unit: &'static str,
+    cx: &App,
+) -> Div {
+    let control = NumberInput::new(input)
+        .accessibility_label(label)
+        .size_full()
+        .suffix(
+            div()
+                .pr_2()
+                .text_sm()
+                .text_color(cx.theme().secondary_foreground)
+                .child(unit),
+        );
+    h_flex()
+        .min_w_0()
+        .justify_between()
+        .gap_2()
+        .text_sm()
+        .child(label)
+        .child(
+            div()
+                .debug_selector(move || label.into())
+                .flex_none()
+                .w(px(140.))
+                .h(px(38.))
+                .child(control),
+        )
+}
+
+fn choice_card(id: impl Into<ElementId>, label: &'static str, selected: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    Button::new(id)
+        .ghost()
+        .accessibility_label(label)
+        .selected(selected)
+        .toggled(selected)
+        .w_full()
+        .min_w_0()
+        .rounded(px(10.))
+        .border_1()
+        .p_2()
+        .bg(theme.foreground.opacity(0.04))
+        .border_color(theme.border)
+        .when(selected, |button| {
+            button
+                .bg(theme.primary.opacity(0.08))
+                .border_color(theme.primary.opacity(0.65))
+                .text_color(theme.primary)
+        })
+}
+
+fn segments(cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .gap(px(3.))
+        .p(px(3.))
+        .rounded(px(9.))
+        .bg(cx.theme().foreground.opacity(0.055))
+}
+
+fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
+    Button::new(id)
+        .ghost()
+        .flex_1()
+        .min_w_0()
+        .px_1()
+        .h(px(31.))
+        .selected(selected)
+        .toggled(selected)
+        .when(selected, |button| {
+            button
+                .bg(cx.theme().foreground.opacity(0.12))
+                .text_color(cx.theme().foreground)
+        })
+}
+
+impl SettingsPage {
+    fn render_appearance(&self, compact: bool, cx: &Context<Self>) -> Div {
         let settings = &self.preferences.read(cx).settings;
-        let font_field = |label: &'static str, detail: &'static str, input: &Entity<InputState>| {
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .items_baseline()
-                        .gap_2()
-                        .child(div().text_sm().font_medium().child(label))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(detail),
-                        ),
-                )
-                .child(Input::new(input).w_full().h(px(40.)).aria_label(label))
-        };
-        let number_setting = |label: &'static str,
-                              detail: &'static str,
-                              input: &Entity<InputState>,
-                              suffix: &'static str,
-                              divided: bool,
-                              grouped: bool| {
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_6()
-                .when(divided, |this| {
-                    this.pt_4().border_t_1().border_color(theme.border)
-                })
+        let modes = ColorThemeMode::ALL.map(|mode| {
+            let selected = settings.color_theme_mode == mode;
+            let icon = match mode {
+                ColorThemeMode::Light => MediaIcon::Sun,
+                ColorThemeMode::Dark => MediaIcon::Moon,
+                ColorThemeMode::Auto => MediaIcon::Monitor,
+            };
+            let label = if mode == ColorThemeMode::Auto {
+                "跟随系统"
+            } else {
+                mode.label()
+            };
+            let tint = if selected {
+                cx.theme().primary
+            } else {
+                cx.theme().foreground
+            };
+            choice_card(mode.id(), label, selected, cx)
+                .h(px(112.))
+                .p(px(11.))
                 .child(
                     v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
+                        .w_full()
+                        .gap_2()
                         .child(
                             div()
-                                .when(grouped, |this| this.text_sm())
-                                .font_medium()
-                                .child(label),
+                                .overflow_hidden()
+                                .rounded(px(6.))
+                                .child(visuals::thumbnail(mode, settings)),
                         )
                         .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(detail),
-                        ),
-                )
-                .child(
-                    NumberInput::new(input)
-                        .flex_none()
-                        .w(px(140.))
-                        .h(px(40.))
-                        .suffix(
-                            div()
-                                .pr_2()
+                            h_flex()
                                 .text_sm()
-                                .text_color(theme.secondary_foreground)
-                                .child(suffix),
+                                .gap_1p5()
+                                .child(tinted_media_icon(icon, tint, px(15.)))
+                                .child(label),
                         ),
                 )
-        };
-        let setting_heading = |label: &'static str, detail: &'static str| {
-            v_flex()
-                .gap_1()
-                .child(div().font_medium().child(label))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::ThemeMode(mode))))
+        });
+        let picker = |title: &'static str, selected: ColorTheme, light: bool| {
+            let view = cx.entity().clone();
+            let prefix = if light { "light" } else { "dark" };
+            let button = Button::new(format!("settings-{prefix}-{}", selected.id()))
+                .outline()
+                .w_full()
+                .h(px(38.))
+                .dropdown_caret(true)
+                .accessibility_label(format!("{title}：{}", selected.label()))
                 .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(detail),
+                    h_flex()
+                        .min_w_0()
+                        .gap_2()
+                        .child(visuals::swatches(selected))
+                        .child(div().min_w_0().text_ellipsis().child(selected.label())),
+                )
+                .dropdown_menu(move |menu, window, _| {
+                    ColorTheme::ALL.into_iter().fold(menu, |menu, theme| {
+                        menu.item(
+                            PopupMenuItem::new(theme.label())
+                                .checked(theme == selected)
+                                .on_click(window.listener_for(&view, move |_, _, _, cx| {
+                                    cx.emit(SettingsAction::ColorTheme { theme, light })
+                                })),
+                        )
+                    })
+                });
+            field(title, button, cx)
+        };
+        let tray = segments(cx).children(TrayIconStyle::ALL.map(|style| {
+            segment(style.id(), settings.tray_icon_style == style, cx)
+                .label(style.label())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::TrayIcon(style))))
+        }));
+        let frame =
+            segments(cx).children(WindowDecoration::ALL.map(|decoration| {
+                segment(
+                    decoration.id(),
+                    settings.window_decoration == decoration,
+                    cx,
+                )
+                .label(decoration.label())
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(SettingsAction::WindowDecoration(decoration))
+                }))
+            }));
+        let home = segments(cx).children(HomeEntry::ALL.map(|entry| {
+            segment(entry.id(), settings.home_entry == entry, cx)
+                .label(entry.label())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::HomeEntry(entry))))
+        }));
+        let fonts = [
+            ("界面字体", &self.settings_inputs.ui_font),
+            ("等宽字体", &self.settings_inputs.monospace_font),
+            ("歌词字体", &self.settings_inputs.lyric_font),
+        ]
+        .map(|(label, input)| {
+            let input = Input::new(input).w_full().h(px(38.)).aria_label(label);
+            if compact {
+                h_flex()
+                    .gap_3()
+                    .child(hint(label, cx).w(px(72.)).flex_none())
+                    .child(div().flex_1().min_w_0().child(input))
+            } else {
+                field(label, input, cx)
+            }
+        });
+        v_flex()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_3()
+                    .child(heading(MediaIcon::Palette, "主题配色", cx))
+                    .child(grid(3).gap_2().children(modes))
+                    .child(
+                        grid(2)
+                            .child(picker("亮色配色", settings.light_color_theme, true))
+                            .child(picker("暗色配色", settings.dark_color_theme, false)),
+                    ),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Monitor, "桌面与窗口", cx))
+                    .child(
+                        grid(if compact { 2 } else { 3 })
+                            .child(
+                                field("托盘图标", tray, cx)
+                                    .when(compact, |this| this.col_span_full()),
+                            )
+                            .child(field("窗口装饰", frame, cx))
+                            .child(field("主页入口", home, cx)),
+                    ),
+            )
+            .child(
+                section(cx)
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(heading(MediaIcon::Typography, "字体", cx))
+                            .child(hint("多个字体用英文逗号分隔，按顺序匹配", cx)),
+                    )
+                    .child(grid(if compact { 1 } else { 3 }).gap_y_2().children(fonts))
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("reset-font-settings")
+                                    .label("恢复默认")
+                                    .outline()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.reset_font_inputs(window, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("apply-font-settings")
+                                    .label("应用字体")
+                                    .primary()
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.apply_font_settings(window, cx)
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
+    fn render_playback(&self, narrow: bool, cx: &Context<Self>) -> Div {
+        let settings = &self.preferences.read(cx).settings;
+        let choices = Quality::ALL.map(|quality| {
+            let selected = quality == settings.playback_quality;
+            let tint = if selected {
+                cx.theme().primary
+            } else {
+                cx.theme().secondary_foreground
+            };
+            let content = if narrow {
+                h_flex()
+            } else {
+                v_flex().items_center()
+            };
+            choice_card(
+                format!("settings-quality-{}", quality.cache_id()),
+                quality.label(),
+                selected,
+                cx,
+            )
+            .h(if narrow { px(56.) } else { px(88.) })
+            .when(quality == Quality::Master, |this| this.col_span(2))
+            .child(
+                content
+                    .gap_2()
+                    .text_sm()
+                    .child(visuals::waveform(quality, tint))
+                    .child(quality.label()),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::Quality(quality))))
+        });
+        let history = Switch::new("sync-playback-history")
+            .accessibility_label("同步听歌记录")
+            .checked(settings.sync_playback_history)
+            .on_change(cx.listener(|_, enabled: &bool, _, cx| {
+                cx.emit(SettingsAction::SyncPlaybackHistory(*enabled))
+            }));
+        let cache = v_flex()
+            .gap_3()
+            .child(heading(MediaIcon::Storage, "歌曲缓存", cx))
+            .child(number_setting(
+                "缓存上限",
+                &self.settings_inputs.audio_cache_limit,
+                "GB",
+                cx,
+            ))
+            .child(hint("超过上限时，优先清理最久没听的歌曲。", cx));
+        let sync = v_flex()
+            .gap_3()
+            .child(heading(MediaIcon::Cloud, "听歌记录", cx))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .h(px(38.))
+                    .text_sm()
+                    .child("同步至 QQ 音乐")
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(|| "sync-playback-history".into())
+                            .child(history),
+                    ),
+            )
+            .child(hint("同步最近播放和实际听歌时长，用于听歌报告。", cx));
+        v_flex()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(heading(MediaIcon::Waveform, "首选播放音质", cx))
+                            .child(hint("应用于后续加载的歌曲", cx)),
+                    )
+                    .child(
+                        grid(if narrow { 2 } else { 4 })
+                            .gap(px(10.))
+                            .children(choices),
+                    ),
+            )
+            .child(
+                section(cx).child(
+                    grid(if narrow { 1 } else { 2 })
+                        .gap_6()
+                        .child(cache)
+                        .child(sync),
+                ),
+            )
+    }
+
+    fn render_lyrics(&self, cx: &Context<Self>) -> Div {
+        let inputs = &self.settings_inputs;
+        let selected = self.preferences.read(cx).settings.lyric_transition;
+        let styles = [
+            (LyricTransitionStyle::Reveal, "揭幕式", "内容原地显现"),
+            (LyricTransitionStyle::Slide, "吸附式", "整页向上滑入"),
+        ]
+        .map(|(style, label, detail)| {
+            let active = selected.style == style;
+            let tint = if active {
+                cx.theme().primary
+            } else {
+                cx.theme().secondary_foreground
+            };
+            choice_card(label, label, active, cx)
+                .h(px(76.))
+                .px_4()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .child(visuals::motion(style, tint))
+                        .child(
+                            v_flex()
+                                .gap_1()
+                                .child(div().text_sm().font_medium().child(label))
+                                .child(hint(detail, cx)),
+                        ),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let mut transition = this.preferences.read(cx).settings.lyric_transition;
+                    transition.style = style;
+                    cx.emit(SettingsAction::LyricTransition(transition));
+                }))
+        });
+        let curves = [
+            (LyricTransitionCurve::Linear, "匀速"),
+            (LyricTransitionCurve::EaseOutQuad, "二次缓出"),
+            (LyricTransitionCurve::EaseOutCubic, "三次缓出"),
+            (LyricTransitionCurve::EaseOutQuart, "四次缓出"),
+        ]
+        .map(|(curve, label)| {
+            let active = selected.curve == curve;
+            let tint = if active {
+                cx.theme().primary
+            } else {
+                cx.theme().secondary_foreground
+            };
+            choice_card(label, label, active, cx)
+                .h(px(48.))
+                .px_1()
+                .debug_selector(move || label.into())
+                .child(visuals::curve(curve, tint))
+                .child(div().text_sm().child(label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let mut transition = this.preferences.read(cx).settings.lyric_transition;
+                    transition.curve = curve;
+                    cx.emit(SettingsAction::LyricTransition(transition));
+                }))
+        });
+        v_flex()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_3()
+                    .child(heading(MediaIcon::Typography, "歌词排版", cx))
+                    .child(
+                        grid(2)
+                            .child(number_setting("字号", &inputs.lyric_font_scale, "%", cx))
+                            .child(number_setting("行距", &inputs.lyric_line_spacing, "%", cx)),
+                    ),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Landscape, "封面氛围", cx))
+                    .child(
+                        grid(2)
+                            .child(number_setting("浓度", &inputs.lyric_glow, "%", cx))
+                            .child(number_setting(
+                                "模糊",
+                                &inputs.lyric_background_blur,
+                                "%",
+                                cx,
+                            )),
+                    ),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Motion, "展开与收起", cx))
+                    .child(grid(2).gap(px(10.)).children(styles))
+                    .child(grid(4).gap(px(10.)).children(curves))
+                    .child(
+                        h_flex()
+                            .gap_4()
+                            .pt_1()
+                            .text_sm()
+                            .child("时长")
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    Slider::new(&inputs.duration_slider)
+                                        .w_full()
+                                        .accessibility_label("动画时长"),
+                                ),
+                            )
+                            .child(
+                                NumberInput::new(&inputs.lyric_transition_duration)
+                                    .accessibility_label("动画时长（毫秒）")
+                                    .stepper(false)
+                                    .flex_none()
+                                    .w(px(88.))
+                                    .h(px(36.))
+                                    .suffix(hint("ms", cx).pr_2()),
+                            ),
+                    )
+                    .child(hint("时长设为 0 可关闭动画。", cx)),
+            )
+    }
+
+    fn render_performance(&self, cx: &Context<Self>) -> Div {
+        let settings = &self.preferences.read(cx).settings;
+        let rate_row = |icon,
+                        label: &'static str,
+                        prefix: &'static str,
+                        selected: FrameRate,
+                        action: fn(FrameRate) -> SettingsAction| {
+            let choices = FrameRate::ALL.map(|rate| {
+                let active = rate == selected;
+                let tint = if active {
+                    cx.theme().primary
+                } else {
+                    cx.theme().secondary_foreground
+                };
+                segment(format!("{prefix}-{}", rate.id()), active, cx)
+                    .h(px(46.))
+                    .p_0()
+                    .accessibility_label(format!("{label}：{}", rate.label()))
+                    .when(active, |button| {
+                        button
+                            .border_1()
+                            .border_color(tint.opacity(0.65))
+                            .bg(tint.opacity(0.08))
+                            .text_color(tint)
+                    })
+                    .child(
+                        v_flex()
+                            .items_center()
+                            .gap_0p5()
+                            .text_xs()
+                            .child(visuals::cadence(rate, tint))
+                            .child(rate.label()),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(action(rate))))
+            });
+            h_flex()
+                .justify_between()
+                .gap_4()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .child(tinted_media_icon(
+                            icon,
+                            cx.theme().secondary_foreground,
+                            px(16.),
+                        ))
+                        .child(label),
+                )
+                .child(
+                    segments(cx)
+                        .w(relative(0.56))
+                        .min_w(px(268.))
+                        .flex_none()
+                        .children(choices),
                 )
         };
+        v_flex()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_3()
+                    .child(heading(MediaIcon::Storage, "缓存与历史", cx))
+                    .child(
+                        grid(2)
+                            .child(number_setting(
+                                "图片缓存",
+                                &self.settings_inputs.image_cache_capacity,
+                                "张",
+                                cx,
+                            ))
+                            .child(number_setting(
+                                "历史页面",
+                                &self.settings_inputs.navigation_history_limit,
+                                "页",
+                                cx,
+                            )),
+                    )
+                    .child(hint(
+                        "降低上限可减少内存占用。图片缓存过小，可能导致部分图片无法显示。",
+                        cx,
+                    )),
+            )
+            .child(
+                section(cx)
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(heading(MediaIcon::Gauge, "动画帧率", cx))
+                            .child(hint("默认跟随显示器刷新率", cx)),
+                    )
+                    .child(rate_row(
+                        MediaIcon::Waveform,
+                        "逐字高亮与跟随",
+                        "lyrics-highlight",
+                        settings.lyric_highlight_frame_rate,
+                        SettingsAction::HighlightRate,
+                    ))
+                    .child(rate_row(
+                        MediaIcon::Queue,
+                        "歌词平滑滚动",
+                        "lyrics-scroll",
+                        settings.lyric_scroll_frame_rate,
+                        SettingsAction::ScrollRate,
+                    ))
+                    .child(rate_row(
+                        MediaIcon::Clock,
+                        "播放进度条",
+                        "progress",
+                        settings.progress_frame_rate,
+                        SettingsAction::ProgressRate,
+                    )),
+            )
+    }
+
+    fn render_other(&self, cx: &Context<Self>) -> Div {
+        let settings = &self.preferences.read(cx).settings;
+        let checking = *self.update_check_in_progress.read(cx);
         let shortcut_group = |title: &'static str, actions: &[ShortcutAction]| {
             v_flex()
                 .flex_1()
-                .flex_basis(px(256.))
+                .flex_basis(px(248.))
                 .min_w_0()
                 .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(theme.muted_foreground)
-                        .child(title),
-                )
+                .child(hint(title, cx))
                 .children(actions.iter().copied().map(|action| {
+                    let icon = match action {
+                        ShortcutAction::NavigateBack | ShortcutAction::SeekBackward => {
+                            MediaIcon::Back
+                        }
+                        ShortcutAction::NavigateForward | ShortcutAction::SeekForward => {
+                            MediaIcon::Forward
+                        }
+                        ShortcutAction::TogglePlayback => MediaIcon::Play,
+                        ShortcutAction::PreviousTrack => MediaIcon::SkipBack,
+                        ShortcutAction::NextTrack => MediaIcon::SkipForward,
+                    };
                     let recording = self
                         .shortcut_recording
                         .as_ref()
@@ -728,219 +1335,159 @@ impl Render for SettingsPage {
                     let error = self
                         .shortcut_error
                         .as_ref()
-                        .filter(|(current, _)| *current == action)
+                        .filter(|(target, _)| *target == action)
                         .map(|(_, error)| error.clone());
+                    let keycap = Button::new(action.label())
+                        .ghost()
+                        .flex_none()
+                        .h(px(30.))
+                        .px_2()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_b_2()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().foreground.opacity(0.05))
+                        .selected(recording)
+                        .when(recording, |button| {
+                            button
+                                .border_color(cx.theme().primary)
+                                .text_color(cx.theme().primary)
+                        })
+                        .debug_selector(move || action.label().to_owned())
+                        .accessibility_label(format!("{}：{}", action.label(), label))
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.toggle_shortcut_recording(action, window, cx)
+                        }));
                     h_flex()
-                        .h(px(36.))
-                        .gap_3()
+                        .h(px(44.))
+                        .px_1()
+                        .gap_2()
+                        .child(tinted_media_icon(
+                            icon,
+                            cx.theme().secondary_foreground,
+                            px(14.),
+                        ))
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
+                                .debug_selector(move || {
+                                    format!("shortcut-description-{}", action.label())
+                                })
                                 .child(div().text_sm().line_height(px(18.)).child(action.label()))
                                 .when_some(error, |this, error| {
                                     this.child(
                                         div()
                                             .text_xs()
                                             .line_height(px(15.))
-                                            .text_color(theme.danger)
+                                            .text_color(cx.theme().danger)
                                             .child(error),
                                     )
                                 }),
                         )
-                        .child(
-                            Button::new(action.label())
-                                .debug_selector(move || action.label().to_owned())
-                                .accessibility_label(format!("{}：{}", action.label(), label))
-                                .tooltip(if recording {
-                                    "再次点击可取消录制".into()
-                                } else {
-                                    label.clone()
-                                })
-                                .label(label)
-                                .w(px(144.))
-                                .h(px(30.))
-                                .flex_none()
-                                .outline()
-                                .selected(recording)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.toggle_shortcut_recording(action, window, cx);
-                                })),
-                        )
+                        .child(keycap)
                 }))
         };
-        let setting_group = || {
-            v_flex()
-                .gap_4()
-                .p_4()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-        };
-        let frame_rate_setting = |label: &'static str, buttons: Vec<Button>| {
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_6()
-                .child(div().flex_1().min_w_0().text_sm().child(label))
-                .child(h_flex().flex_none().w(px(320.)).gap_1().children(buttons))
-        };
-        let theme_picker = |prefix: &'static str, selected: ColorTheme, light: bool| {
-            let view = cx.entity().clone();
-            Button::new(format!("settings-{prefix}-{}", selected.id()))
-                .label(selected.label())
-                .outline()
-                .w_full()
-                .h(px(38.))
-                .dropdown_menu(move |menu, window, _| {
-                    ColorTheme::ALL.into_iter().fold(menu, |menu, color_theme| {
-                        menu.item(
-                            PopupMenuItem::new(color_theme.label())
-                                .checked(selected == color_theme)
-                                .on_click(window.listener_for(&view, move |_, _, _, cx| {
-                                    cx.emit(SettingsAction::ColorTheme {
-                                        theme: color_theme,
-                                        light,
+        v_flex()
+            .gap_5()
+            .child(
+                v_flex()
+                    .gap_3()
+                    .track_focus(&self.shortcut_focus)
+                    .key_context("ShortcutRecorder")
+                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        if this.shortcut_focus.is_focused(window) {
+                            window.blur(cx);
+                        }
+                    }))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(heading(MediaIcon::Keyboard, "快捷键", cx))
+                            .child(hint("点击按键即可录制，再次点击取消", cx)),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_start()
+                            .flex_wrap()
+                            .gap_x_8()
+                            .gap_y_5()
+                            .child(shortcut_group(
+                                "播放控制",
+                                &[
+                                    ShortcutAction::TogglePlayback,
+                                    ShortcutAction::SeekBackward,
+                                    ShortcutAction::SeekForward,
+                                    ShortcutAction::PreviousTrack,
+                                    ShortcutAction::NextTrack,
+                                ],
+                            ))
+                            .child(shortcut_group(
+                                "页面导航",
+                                &[
+                                    ShortcutAction::NavigateBack,
+                                    ShortcutAction::NavigateForward,
+                                ],
+                            )),
+                    ),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Loading, "软件更新", cx))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .gap_4()
+                            .child(
+                                h_flex()
+                                    .gap_3()
+                                    .text_sm()
+                                    .child("启动时自动检查更新")
+                                    .child(
+                                        Switch::new("check-updates-on-startup")
+                                            .accessibility_label("启动时自动检查更新")
+                                            .checked(settings.check_updates_on_startup)
+                                            .on_change(cx.listener(|_, enabled: &bool, _, cx| {
+                                                cx.emit(SettingsAction::CheckOnStartup(*enabled))
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                Button::new("check-updates-now")
+                                    .outline()
+                                    .label(if checking {
+                                        "正在检查更新…"
+                                    } else {
+                                        "立即检查更新"
                                     })
-                                })),
-                        )
-                    })
-                })
+                                    .disabled(checking)
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(SettingsAction::CheckUpdates)
+                                    })),
+                            ),
+                    ),
+            )
+    }
+}
+
+impl Render for SettingsPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.render_count += 1;
+        }
+        let compact = window.viewport_size().width < px(1120.);
+        let narrow = window.viewport_size().width < px(900.);
+        let tab = self.tab;
+        let content = match tab {
+            SettingsTab::Appearance => self.render_appearance(compact, cx),
+            SettingsTab::Playback => self.render_playback(narrow, cx),
+            SettingsTab::Lyrics => self.render_lyrics(cx),
+            SettingsTab::Performance => self.render_performance(cx),
+            SettingsTab::Other => self.render_other(cx),
         };
-        let light_theme_picker = theme_picker("light", settings.light_color_theme, true);
-        let dark_theme_picker = theme_picker("dark", settings.dark_color_theme, false);
-        let selected_theme_mode = settings.color_theme_mode;
-        let theme_mode_buttons = ColorThemeMode::ALL
-            .into_iter()
-            .map(|mode| {
-                Button::new(mode.id())
-                    .label(mode.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(38.))
-                    .selected(selected_theme_mode == mode)
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::ThemeMode(mode))),
-                    )
-            })
-            .collect::<Vec<_>>();
-        let selected_tray_icon_style = settings.tray_icon_style;
-        let tray_icon_buttons = TrayIconStyle::ALL
-            .into_iter()
-            .map(|style| {
-                Button::new(style.id())
-                    .label(style.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(38.))
-                    .selected(selected_tray_icon_style == style)
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::TrayIcon(style))),
-                    )
-            })
-            .collect::<Vec<_>>();
-        let check_updates_on_startup = settings.check_updates_on_startup;
-        let selected_window_decoration = settings.window_decoration;
-        let selected_home_entry = settings.home_entry;
-        let home_entry_buttons = HomeEntry::ALL
-            .into_iter()
-            .map(|entry| {
-                Button::new(entry.id())
-                    .label(entry.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(38.))
-                    .selected(selected_home_entry == entry)
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::HomeEntry(entry))),
-                    )
-            })
-            .collect::<Vec<_>>();
-        let window_decoration_buttons = WindowDecoration::ALL
-            .into_iter()
-            .map(|decoration| {
-                Button::new(decoration.id())
-                    .label(decoration.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(38.))
-                    .selected(selected_window_decoration == decoration)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SettingsAction::WindowDecoration(decoration))
-                    }))
-            })
-            .collect::<Vec<_>>();
-        let sync_playback_history = settings.sync_playback_history;
-        let preferred_quality = settings.playback_quality;
-        let quality_rows = Quality::ALL
-            .chunks(2)
-            .map(|row| {
-                h_flex()
-                    .w_full()
-                    .gap_1()
-                    .children(row.iter().copied().map(|quality| {
-                        Button::new(format!("settings-quality-{}", quality.cache_id()))
-                            .label(quality.label())
-                            .ghost()
-                            .flex_1()
-                            .h(px(38.))
-                            .selected(preferred_quality == quality)
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(SettingsAction::Quality(quality))
-                            }))
-                    }))
-            })
-            .collect::<Vec<_>>();
-        let selected_progress_frame_rate = settings.progress_frame_rate;
-        let progress_frame_rate_buttons = FrameRate::ALL
-            .into_iter()
-            .map(|frame_rate| {
-                Button::new(format!("progress-{}", frame_rate.id()))
-                    .label(frame_rate.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(36.))
-                    .selected(selected_progress_frame_rate == frame_rate)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SettingsAction::ProgressRate(frame_rate))
-                    }))
-            })
-            .collect::<Vec<_>>();
-        let selected_highlight_frame_rate = self
-            .preferences
-            .read(cx)
-            .settings
-            .lyric_highlight_frame_rate;
-        let highlight_frame_rate_buttons = FrameRate::ALL
-            .into_iter()
-            .map(|frame_rate| {
-                Button::new(format!("lyrics-highlight-{}", frame_rate.id()))
-                    .label(frame_rate.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(36.))
-                    .selected(selected_highlight_frame_rate == frame_rate)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SettingsAction::HighlightRate(frame_rate))
-                    }))
-            })
-            .collect::<Vec<_>>();
-        let selected_scroll_frame_rate = settings.lyric_scroll_frame_rate;
-        let scroll_frame_rate_buttons = FrameRate::ALL
-            .into_iter()
-            .map(|frame_rate| {
-                Button::new(format!("lyrics-scroll-{}", frame_rate.id()))
-                    .label(frame_rate.label())
-                    .ghost()
-                    .flex_1()
-                    .h(px(36.))
-                    .selected(selected_scroll_frame_rate == frame_rate)
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SettingsAction::ScrollRate(frame_rate))
-                    }))
-            })
-            .collect::<Vec<_>>();
         v_flex()
             .size_full()
             .min_h_0()
@@ -970,14 +1517,17 @@ impl Render for SettingsPage {
                                         Tab::new()
                                             .label(tab.label())
                                             .debug_selector(move || tab.label().into())
-                                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                                if !matches!(event, ClickEvent::Keyboard(_)) {
-                                                    window.blur(cx);
-                                                }
-                                                this.tab = tab;
-                                                this.settings_scroll_handle.set_offset(point(px(0.), px(0.)));
-                                                cx.notify();
-                                            }))
+                                            .on_click(cx.listener(
+                                                move |this, event: &ClickEvent, window, cx| {
+                                                    if !matches!(event, ClickEvent::Keyboard(_)) {
+                                                        window.blur(cx);
+                                                    }
+                                                    this.tab = tab;
+                                                    this.settings_scroll_handle
+                                                        .set_offset(point(px(0.), px(0.)));
+                                                    cx.notify();
+                                                },
+                                            ))
                                     })),
                             ),
                     ),
@@ -988,344 +1538,37 @@ impl Render for SettingsPage {
                     .flex_1()
                     .min_h_0()
                     .child(
-                div()
-                    .id("settings-scroll")
-                    .size_full()
-                    .track_scroll(&self.settings_scroll_handle)
-                    .overflow_y_scroll()
-                    .child(h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_center()
-                        .px(page_horizontal_padding(narrow))
-                        .pt_6()
-                        .pb_8()
-                        .child(
-                        v_flex()
-                        .w_full()
-                        .max_w(home_content_width(compact, narrow))
-                        .px_2()
-                        .child(
-                            v_flex()
-                                .gap_4()
-                                .when(tab == SettingsTab::Appearance, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .child(setting_heading("主题偏好", "选择固定的亮色、暗色，或跟随系统外观"))
-                                        .child(h_flex().w_full().gap_1().children(theme_mode_buttons))
-                                        .child(setting_heading("主题配色", "分别设置亮色和暗色模式使用的主题"))
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .gap_2()
-                                                .child(
-                                                    v_flex()
-                                                        .flex_1()
-                                                        .gap_1()
-                                                        .pl_4()
-                                                        .child(div().child("亮色"))
-                                                        .child(light_theme_picker),
-                                                )
-                                                .child(
-                                                    v_flex()
-                                                        .flex_1()
-                                                        .gap_1()
-                                                        .pl_4()
-                                                        .child(div().child("暗色"))
-                                                        .child(dark_theme_picker),
-                                                ),
-                                        )
-                                ))
-                                .when(tab == SettingsTab::Appearance, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("托盘图标", "选择系统托盘图标的显示样式"))
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .gap_1()
-                                                .children(tray_icon_buttons),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Appearance, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("窗口装饰", "SSD 使用系统绘制标题栏；CSD 由 Lyrune 绘制窗口按钮和边框。切换后立即生效"))
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .gap_1()
-                                                .children(window_decoration_buttons),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Appearance, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("主页入口", "选择左上角 Logo 作为主页入口时，主页按钮将隐藏"))
-                                        .child(h_flex().w_full().gap_1().children(home_entry_buttons)),
-                                ))
-                                .when(tab == SettingsTab::Appearance, |this| this.child(
-                                    v_flex()
-                                        .gap_3()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("字体", "按优先级填写字体名称，以逗号分隔"))
-                                        .child(font_field(
-                                            "UI 字体",
-                                            "应用于整个界面",
-                                            &self.settings_inputs.ui_font,
-                                        ))
-                                        .child(font_field(
-                                            "等宽字体",
-                                            "应用于时间等定宽文本",
-                                            &self.settings_inputs.monospace_font,
-                                        ))
-                                        .child(font_field(
-                                            "歌词字体",
-                                            "应用于主歌词、翻译与注音",
-                                            &self.settings_inputs.lyric_font,
-                                        ))
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .justify_end()
-                                                .gap_2()
-                                                .child(
-                                                    Button::new("reset-font-settings")
-                                                        .label("恢复默认")
-                                                        .outline()
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.reset_font_inputs(window, cx)
-                                                            },
-                                                        )),
-                                                )
-                                                .child(
-                                                    Button::new("apply-font-settings")
-                                                        .label("应用字体")
-                                                        .primary()
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.apply_font_settings(window, cx)
-                                                            },
-                                                        )),
-                                                ),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Playback, |this| this.child(number_setting(
-                                    "歌曲缓存上限",
-                                    "超过上限时自动清理最久未播放的歌曲",
-                                    &self.settings_inputs.audio_cache_limit,
-                                    "GB",
-                                    false,
-                                    false,
-                                )))
-                                .when(tab == SettingsTab::Playback, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("首选播放音质", "应用于后续加载的歌曲"))
-                                        .children(quality_rows),
-                                ))
-                                .when(tab == SettingsTab::Playback, |this| this.child(
-                                    h_flex()
-                                        .w_full()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_6()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(
-                                            setting_heading("同步听歌记录", "将最近播放和实际听歌时长同步至 QQ 音乐，用于听歌报告等统计")
-                                                .flex_1()
-                                                .min_w_0(),
-                                        )
-                                        .child(
-                                            div().flex_none().debug_selector(|| "sync-playback-history".into()).child(
-                                                Switch::new("sync-playback-history")
-                                                    .accessibility_label("同步听歌记录")
-                                                    .checked(sync_playback_history)
-                                                    .on_change(cx.listener(|_, enabled: &bool, _, cx| {
-                                                        cx.emit(SettingsAction::SyncPlaybackHistory(*enabled))
-                                                    })),
-                                            ),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Lyrics, |this| this.child(
-                                    v_flex()
-                                        .gap_3()
-                                        .child(setting_heading("歌词文字", "调整歌词的文字大小与排列"))
-                                        .child(
-                                            setting_group()
-                                                .child(number_setting(
-                                                    "字号缩放",
-                                                    "缩放主歌词、翻译与注音的文字大小，行高随之等比例调整",
-                                                    &self.settings_inputs.lyric_font_scale,
-                                                    "%",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "行间距",
-                                                    "调整相邻歌词之间的留白",
-                                                    &self.settings_inputs.lyric_line_spacing,
-                                                    "%",
-                                                    false,
-                                                    true,
-                                                )),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Lyrics, |this| this.child(
-                                    v_flex()
-                                        .gap_3()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("封面氛围", "将封面色彩融入歌词页的主题背景"))
-                                        .child(
-                                            setting_group()
-                                                .child(number_setting(
-                                                    "封面氛围强度",
-                                                    "调整封面色彩的浓淡，设为 0% 时仅显示主题底色",
-                                                    &self.settings_inputs.lyric_glow,
-                                                    "%",
-                                                    false,
-                                                    true,
-                                                ))
-                                                .child(number_setting(
-                                                    "背景模糊程度",
-                                                    "模糊半径占封面边长的比例，数值越大背景越柔和",
-                                                    &self.settings_inputs.lyric_background_blur,
-                                                    "%",
-                                                    false,
-                                                    true,
-                                                )),
-                                        ),
-                                ))
-                                .when(tab == SettingsTab::Performance, |this| this.child(
-                                    v_flex()
-                                        .gap_4()
-                                        .child(number_setting(
-                                            "图片内存缓存",
-                                            "图片最大缓存数，缩小该数值可以减少内存占用，但同屏显示图片超过该数值会出现渲染问题",
-                                            &self.settings_inputs.image_cache_capacity,
-                                            "张",
-                                            false,
-                                            false,
-                                        ))
-                                        .child(number_setting(
-                                            "页面历史上限",
-                                            "最多保留的页面数量（包含当前页），缩小该数值会立即清理最早的历史页面",
-                                            &self.settings_inputs.navigation_history_limit,
-                                            "页",
-                                            true,
-                                            false,
-                                        )),
-                                ))
-                                .when(tab == SettingsTab::Performance, |this| this.child(
-                                    v_flex()
-                                        .gap_4()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading(
-                                            "动画帧率",
-                                            "默认表示跟随显示器刷新率；越高越流畅，也会增加资源消耗",
-                                        ))
-                                        .child(frame_rate_setting("歌词逐字高亮与横向跟随", highlight_frame_rate_buttons))
-                                        .child(frame_rate_setting("歌词平滑滚动", scroll_frame_rate_buttons))
-                                        .child(frame_rate_setting("播放进度条", progress_frame_rate_buttons)),
-                                ))
-                                .when(tab == SettingsTab::Other, |this| this.child(
-                                    v_flex()
-                                        .gap_3()
-                                        .track_focus(&self.shortcut_focus)
-                                        .key_context("ShortcutRecorder")
-                                        .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                            if this.shortcut_focus.is_focused(window) {
-                                                window.blur(cx);
-                                            }
-                                        }))
-                                        .child(setting_heading("快捷键", "点击按键即可录制，再次点击取消"))
-                                        .child(setting_group().child(
-                                            h_flex()
-                                                .w_full()
-                                                .items_start()
-                                                .flex_wrap()
-                                                .gap_x_10()
-                                                .gap_y_6()
-                                                .child(shortcut_group("播放控制", &[
-                                                    ShortcutAction::TogglePlayback,
-                                                    ShortcutAction::PreviousTrack,
-                                                    ShortcutAction::NextTrack,
-                                                    ShortcutAction::SeekBackward,
-                                                    ShortcutAction::SeekForward,
-                                                ]))
-                                                .child(shortcut_group("页面导航", &[
-                                                    ShortcutAction::NavigateBack,
-                                                    ShortcutAction::NavigateForward,
-                                                ]))
-                                        )),
-                                ))
-                                .when(tab == SettingsTab::Other, |this| this.child(
-                                    v_flex()
-                                        .gap_2()
-                                        .pt_4()
-                                        .border_t_1()
-                                        .border_color(theme.border)
-                                        .child(setting_heading("更新", "启动时在后台检查新版本，不会影响正常使用"))
-                                        .child(
-                                            Button::new("check-updates-on-startup")
-                                                .label(if check_updates_on_startup {
-                                                    "启动时检查更新：开启"
-                                                } else {
-                                                    "启动时检查更新：关闭"
-                                                })
-                                                .ghost()
-                                                .selected(check_updates_on_startup)
-                                                .w_full()
-                                                .h(px(38.))
-                                                .on_click(cx.listener(move |_, _, _, cx| {
-                                                    cx.emit(SettingsAction::CheckOnStartup(!check_updates_on_startup))
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("check-updates-now")
-                                            .label(if update_check_in_progress {
-                                                "正在检查更新…"
-                                            } else {
-                                                "立即检查更新"
-                                            })
-                                            .outline()
+                        div()
+                            .id("settings-scroll")
+                            .size_full()
+                            .track_scroll(&self.settings_scroll_handle)
+                            .overflow_y_scroll()
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_start()
+                                    .justify_center()
+                                    .px(page_horizontal_padding(narrow))
+                                    .pt_6()
+                                    .pb_8()
+                                    .child(
+                                        v_flex()
                                             .w_full()
-                                            .h(px(38.))
-                                            .disabled(update_check_in_progress)
-                                            .on_click(cx.listener(|_, _, _, cx| {
-                                                cx.emit(SettingsAction::CheckUpdates)
-                                            })),
-                                        ),
-                                )),
-                        ),
-                    ))
-                    .map(|area| {
-                        gpui_base::ScrollBounce::new(("settings-wheel", tab as usize), &self.settings_scroll_handle, area)
-                            .enabled(false)
-                    }),
-            )
-            .vertical_scrollbar(&self.settings_scroll_handle),
+                                            .max_w(home_content_width(compact, narrow))
+                                            .px_2()
+                                            .child(content),
+                                    ),
+                            )
+                            .map(|area| {
+                                gpui_base::ScrollBounce::new(
+                                    ("settings-wheel", tab as usize),
+                                    &self.settings_scroll_handle,
+                                    area,
+                                )
+                                .enabled(false)
+                            }),
+                    )
+                    .vertical_scrollbar(&self.settings_scroll_handle),
             )
             .into_any_element()
     }
@@ -1371,6 +1614,16 @@ impl LyruneView {
                 self.set_lyric_highlight_frame_rate(*rate, window, cx)
             }
             SettingsAction::ScrollRate(rate) => self.set_lyric_scroll_frame_rate(*rate, window, cx),
+            SettingsAction::LyricTransition(transition) => {
+                if self.preferences.read(cx).settings.lyric_transition == *transition {
+                    return;
+                }
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.lyric_transition = *transition;
+                    cx.notify();
+                });
+                self.preferences.read(cx).save();
+            }
             SettingsAction::AudioCacheLimit(value) => self.set_audio_cache_limit(*value, cx),
             SettingsAction::ImageCacheCapacity(value) => self.set_image_cache_capacity(*value, cx),
             SettingsAction::HistoryLimit(value) => self.set_navigation_history_limit(*value, cx),
@@ -1714,6 +1967,7 @@ mod tests {
     };
     use gpui_component::{
         input::{InputEvent, InputState},
+        slider::SliderEvent,
         v_flex,
     };
 
@@ -1722,7 +1976,7 @@ mod tests {
         RunShortcut, account::Account, bind_shortcuts, navigation_view::NavigationView,
     };
     use crate::design::{AppFonts, ColorTheme};
-    use crate::settings::{AppSettings, ShortcutAction, Shortcuts};
+    use crate::settings::{AppSettings, LyricTransitionCurve, ShortcutAction, Shortcuts};
 
     fn new_settings_page(
         preferences: Entity<Preferences>,
@@ -1829,6 +2083,12 @@ mod tests {
         });
         assert!(cx.update(|window, _| other_focus.is_focused(window)));
         let action = ShortcutAction::NextTrack;
+        let description = cx.debug_bounds("shortcut-description-下一首").unwrap();
+        cx.simulate_click(
+            gpui::point(description.left() + px(8.), description.center().y),
+            gpui::Modifiers::none(),
+        );
+        assert!(page.read_with(cx, |page, _| page.shortcut_recording.is_none()));
         let bounds = cx.debug_bounds(action.label()).unwrap();
         let recorder = page.read_with(cx, |page, _| page.shortcut_focus.clone());
         cx.simulate_click(bounds.center(), gpui::Modifiers::none());
@@ -1907,33 +2167,38 @@ mod tests {
         let inputs = page.read_with(cx, |page, _| {
             vec![
                 (
+                    "缓存上限",
                     page.settings_inputs.audio_cache_limit.clone(),
                     1,
                     SettingsTab::Playback,
                 ),
                 (
+                    "图片缓存",
                     page.settings_inputs.image_cache_capacity.clone(),
                     1,
                     SettingsTab::Performance,
                 ),
                 (
+                    "历史页面",
                     page.settings_inputs.navigation_history_limit.clone(),
                     1,
                     SettingsTab::Performance,
                 ),
                 (
+                    "字号",
                     page.settings_inputs.lyric_font_scale.clone(),
                     10,
                     SettingsTab::Lyrics,
                 ),
                 (
+                    "行距",
                     page.settings_inputs.lyric_line_spacing.clone(),
                     10,
                     SettingsTab::Lyrics,
                 ),
             ]
         });
-        for (input, step, tab) in inputs {
+        for (label, input, step, tab) in inputs {
             let initial = if step == 10 { 100 } else { 90 };
             page.update(cx, |page, cx| {
                 page.tab = tab;
@@ -1947,8 +2212,8 @@ mod tests {
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
             actions.borrow_mut().clear();
-            let bounds = input.read_with(cx, |input, _| input.input_bounds());
-            let increment = gpui::point(bounds.origin.x + px(92.), bounds.center().y);
+            let bounds = cx.debug_bounds(label).unwrap();
+            let increment = gpui::point(bounds.right() - px(16.), bounds.center().y);
             cx.simulate_click(increment, gpui::Modifiers::none());
             cx.run_until_parked();
             assert_eq!(
@@ -1958,7 +2223,7 @@ mod tests {
             assert_eq!(*actions.borrow(), vec![initial + step]);
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.simulate_click(
-                gpui::point(bounds.origin.x - px(16.), bounds.center().y),
+                gpui::point(bounds.left() + px(16.), bounds.center().y),
                 gpui::Modifiers::none(),
             );
             cx.run_until_parked();
@@ -1970,6 +2235,67 @@ mod tests {
         assert!(actions.borrow().is_empty());
         cx.simulate_keystrokes("enter");
         assert_eq!(*actions.borrow(), vec![150]);
+    }
+
+    #[gpui::test]
+    fn test_lyric_transition_controls(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let preferences = cx.new(|_| Preferences {
+            settings: AppSettings::default(),
+            fonts: AppFonts {
+                ui: font(".SystemUIFont"),
+                monospace: font(".SystemUIFont"),
+                lyrics: font(".SystemUIFont"),
+            },
+            color_theme: ColorTheme::default(),
+            writer: None,
+        });
+        let (page, cx) =
+            cx.add_window_view(|window, cx| new_settings_page(preferences.clone(), window, cx));
+        let (slider, input) = page.update(cx, |page, cx| {
+            page.tab = SettingsTab::Lyrics;
+            cx.notify();
+            (
+                page.settings_inputs.duration_slider.clone(),
+                page.settings_inputs.lyric_transition_duration.clone(),
+            )
+        });
+        let saved = preferences.clone();
+        let _subscription = cx.update(|_, cx| {
+            cx.subscribe(&page, move |_, event: &SettingsAction, cx| {
+                if let SettingsAction::LyricTransition(value) = event {
+                    saved.update(cx, |prefs, cx| {
+                        prefs.settings.lyric_transition = *value;
+                        cx.notify();
+                    });
+                }
+            })
+        });
+        cx.simulate_resize(gpui::size(px(800.), px(1000.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(320_f32.into())));
+        assert_eq!(
+            input.read_with(cx, |input, _| input.value().to_string()),
+            "320"
+        );
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
+            480
+        );
+        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(320_f32.into())));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let curve = cx.debug_bounds("二次缓出").unwrap();
+        cx.simulate_click(curve.center(), gpui::Modifiers::none());
+        let transition = preferences.read_with(cx, |p, _| p.settings.lyric_transition);
+        assert_eq!(transition.curve, LyricTransitionCurve::EaseOutQuad);
+        assert_eq!(transition.duration_ms, 320);
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("0", window, cx);
+                cx.emit(InputEvent::Blur);
+            })
+        });
+        assert_eq!(slider.read_with(cx, |slider, _| slider.value().end()), 0.);
     }
 
     #[gpui::test]
@@ -2006,22 +2332,15 @@ mod tests {
                 }
             })
         });
-        let inputs = page.read_with(cx, |page, _| {
-            let inputs = &page.settings_inputs;
-            [
-                (inputs.lyric_glow.clone(), (15, 70)),
-                (inputs.lyric_background_blur.clone(), (16, 70)),
-            ]
-        });
-        let mut previous_y = None;
-        for (input, expected) in inputs {
-            cx.run_until_parked();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            let bounds = input.read_with(cx, |input, _| input.input_bounds());
-            assert!(previous_y.is_none_or(|y| y < bounds.origin.y));
-            previous_y = Some(bounds.origin.y);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let glow_bounds = cx.debug_bounds("浓度").unwrap();
+        let blur_bounds = cx.debug_bounds("模糊").unwrap();
+        assert_eq!(glow_bounds.top(), blur_bounds.top());
+        assert!(glow_bounds.right() < blur_bounds.left());
+        for (bounds, expected) in [(glow_bounds, (15, 70)), (blur_bounds, (16, 70))] {
             cx.simulate_click(
-                gpui::point(bounds.origin.x + px(92.), bounds.center().y),
+                gpui::point(bounds.right() - px(16.), bounds.center().y),
                 gpui::Modifiers::none(),
             );
             cx.run_until_parked();

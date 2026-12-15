@@ -44,8 +44,8 @@ use self::{
     browser::{BrowserEvent, BrowserView},
     lyrics_loading::LyricsCache,
     lyrics_view::{
-        CollapseLyrics, LYRIC_EXPANSION_DURATION, LyricsContent, LyricsInput, LyricsView,
-        combined_lyric_frame_interval, lyrics_cover_size,
+        CollapseLyrics, LyricsContent, LyricsInput, LyricsView, combined_lyric_frame_interval,
+        lyrics_cover_size,
     },
     playback::{Playback, PlaybackEvent, PlaybackState},
     player_view::{PlayerAction, PlayerControlsView, player_cover_size},
@@ -59,7 +59,8 @@ use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
 use crate::settings::{
-    AppSettings, CdnCacheStore, PersistedWindowSize, ShortcutAction, Shortcuts, WindowDecoration,
+    AppSettings, CdnCacheStore, LyricTransitionStyle, PersistedWindowSize, ShortcutAction,
+    Shortcuts, WindowDecoration,
 };
 use crate::singleflight::SingleFlight;
 use crate::update::AvailableUpdate;
@@ -725,10 +726,12 @@ impl LyruneView {
 
     fn lyrics_expansion_progress(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
         // 裁剪与 CSD、时长颜色取同一条动画；子视图中的同名 transition 会形成独立状态。
+        let animation = self.preferences.read(cx).settings.lyric_transition;
+        let duration = Duration::from_millis(u64::from(animation.duration_ms));
         let progress = transition(
             ("cover-backdrop", "expansion-progress"),
             if self.cover_backdrop_expanded { 1. } else { 0. },
-            Transition::new(LYRIC_EXPANSION_DURATION).ease(|progress| 1. - (1. - progress).powi(4)),
+            Transition::new(duration).ease(move |t| animation.curve.sample(t)),
             window,
             cx,
         );
@@ -871,6 +874,7 @@ impl LyruneView {
         if self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none() {
             return div().into_any_element();
         }
+        let style = self.preferences.read(cx).settings.lyric_transition.style;
         // 只有已展开的裁剪区域遮挡输入，透明的未展开区域仍交给普通页面。
         div()
             .id("cover-backdrop")
@@ -894,7 +898,10 @@ impl LyruneView {
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom_0()
+                            .map(|layer| match style {
+                                LyricTransitionStyle::Reveal => layer.bottom_0(),
+                                LyricTransitionStyle::Slide => layer.top_0(),
+                            })
                             .h(available_height)
                             .child(
                                 self.lyrics_view

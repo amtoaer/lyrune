@@ -29,6 +29,7 @@ pub const MAX_LYRIC_SCALE_PERCENT: u32 = 300;
 pub const DEFAULT_LYRIC_GLOW_PERCENT: u32 = 65;
 pub const DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 15;
 pub const MAX_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 20;
+pub const MAX_LYRIC_TRANSITION_MS: u32 = 1000;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct PersistedPlayback {
@@ -93,6 +94,40 @@ impl RepeatMode {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum LyricTransitionStyle {
+    Reveal,
+    Slide,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LyricTransitionCurve {
+    Linear,
+    EaseOutQuad,
+    EaseOutCubic,
+    EaseOutQuart,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct LyricTransition {
+    pub style: LyricTransitionStyle,
+    pub curve: LyricTransitionCurve,
+    pub duration_ms: u32,
+}
+
+impl Default for LyricTransition {
+    fn default() -> Self {
+        Self {
+            style: LyricTransitionStyle::Reveal,
+            curve: LyricTransitionCurve::EaseOutQuart,
+            duration_ms: 480,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum FrameRate {
     Fps30,
     Fps60,
@@ -131,8 +166,8 @@ impl WindowDecoration {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Ssd => "系统窗口装饰（SSD）",
-            Self::Csd => "客户端窗口装饰（CSD）",
+            Self::Ssd => "SSD",
+            Self::Csd => "CSD",
         }
     }
 }
@@ -414,6 +449,7 @@ pub struct AppSettings {
     pub lyric_line_spacing: u32,
     pub lyric_glow_percent: u32,
     pub lyric_background_blur_percent: u32,
+    pub lyric_transition: LyricTransition,
     pub audio_cache_limit_gb: u64,
     pub image_cache_capacity: usize,
     pub navigation_history_limit: usize,
@@ -457,6 +493,7 @@ impl Default for AppSettings {
             lyric_line_spacing: DEFAULT_SCALE_PERCENT,
             lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             lyric_background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
+            lyric_transition: LyricTransition::default(),
             audio_cache_limit_gb: DEFAULT_AUDIO_CACHE_LIMIT_GB,
             image_cache_capacity: DEFAULT_IMAGE_CACHE_CAPACITY,
             navigation_history_limit: DEFAULT_NAVIGATION_HISTORY_LIMIT,
@@ -503,6 +540,10 @@ impl AppSettings {
         self.lyric_background_blur_percent = self
             .lyric_background_blur_percent
             .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
+        self.lyric_transition.duration_ms = self
+            .lyric_transition
+            .duration_ms
+            .min(MAX_LYRIC_TRANSITION_MS);
         self.audio_cache_limit_gb = self.audio_cache_limit_gb.max(1);
         self.image_cache_capacity = self.image_cache_capacity.clamp(1, MAX_IMAGE_CACHE_CAPACITY);
         self.navigation_history_limit = self
@@ -953,6 +994,14 @@ mod tests {
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 65);
         assert_eq!(settings.lyric_background_blur_percent, 15);
+        assert_eq!(
+            settings.lyric_transition,
+            LyricTransition {
+                style: LyricTransitionStyle::Reveal,
+                curve: LyricTransitionCurve::EaseOutQuart,
+                duration_ms: 480,
+            }
+        );
         assert_eq!(settings.audio_cache_limit_gb, DEFAULT_AUDIO_CACHE_LIMIT_GB);
         assert_eq!(settings.image_cache_capacity, 80);
         assert_eq!(
@@ -1053,6 +1102,10 @@ mod tests {
             lyric_line_spacing: 0,
             lyric_glow_percent: 150,
             lyric_background_blur_percent: 0,
+            lyric_transition: LyricTransition {
+                duration_ms: u32::MAX,
+                ..LyricTransition::default()
+            },
             audio_cache_limit_gb: 0,
             image_cache_capacity: 0,
             navigation_history_limit: usize::MAX,
@@ -1081,6 +1134,10 @@ mod tests {
         assert_eq!(settings.lyric_line_spacing, MIN_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 100);
         assert_eq!(settings.lyric_background_blur_percent, 1);
+        assert_eq!(
+            settings.lyric_transition.duration_ms,
+            MAX_LYRIC_TRANSITION_MS
+        );
         assert_eq!(settings.audio_cache_limit_gb, 1);
         assert_eq!(settings.image_cache_capacity, 1);
         assert_eq!(
@@ -1170,6 +1227,11 @@ mod tests {
             lyric_line_spacing: 80,
             lyric_glow_percent: 50,
             lyric_background_blur_percent: 12,
+            lyric_transition: LyricTransition {
+                style: LyricTransitionStyle::Slide,
+                curve: LyricTransitionCurve::Linear,
+                duration_ms: 0,
+            },
             audio_cache_limit_gb: 24,
             image_cache_capacity: 72,
             navigation_history_limit: 16,

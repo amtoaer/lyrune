@@ -1,6 +1,19 @@
 use std::time::Instant;
 
-use crate::settings::FrameRate;
+use gpui_base::animation::ease_out_cubic;
+
+use crate::settings::{FrameRate, LyricTransitionCurve};
+
+impl LyricTransitionCurve {
+    pub(super) fn sample(self, t: f32) -> f32 {
+        match self {
+            Self::Linear => t,
+            Self::EaseOutQuad => 1. - (1. - t).powi(2),
+            Self::EaseOutCubic => ease_out_cubic(t),
+            Self::EaseOutQuart => 1. - (1. - t).powi(4),
+        }
+    }
+}
 
 pub(super) fn frame_is_due(
     now: Instant,

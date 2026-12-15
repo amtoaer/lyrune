@@ -8,7 +8,7 @@
   <strong>使用 Rust 和 GPUI / GPUI Component 构建的 Linux QQ 音乐桌面客户端</strong>
 </p>
 
-![Lyrune](docs/screenshots/lyrune.png)
+![Lyrune](docs/screenshots/lyrune.webp)
 
 ## 背景
 
@@ -60,23 +60,23 @@
 
 ### 主页
 
-![主页](docs/screenshots/home.png)
+![主页](docs/screenshots/home.webp)
 
 ### 歌单
 
-![歌单](docs/screenshots/playlist.png)
+![歌单](docs/screenshots/playlist.webp)
 
 ### 搜索
 
-![搜索](docs/screenshots/search.png)
+![搜索](docs/screenshots/search.webp)
 
 ### 歌词
 
-![歌词](docs/screenshots/lyrics.png)
+![歌词](docs/screenshots/lyrics.webp)
 
 ### 设置
 
-![设置](docs/screenshots/settings.png)
+![设置](docs/screenshots/settings.webp)
 
 ## 平台支持
 

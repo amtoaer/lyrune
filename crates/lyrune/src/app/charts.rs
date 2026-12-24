@@ -17,7 +17,10 @@ use lyrune_api::{ChartGroup, UserPlaylist, UserPlaylistId};
 
 use super::browser::BrowserView;
 use super::navigation::{NavigationPage, PlaylistCachePolicy, PlaylistScrollPosition};
-use super::{LIBRARY_CACHE_TTL, home_content_width, page_horizontal_padding, unix_timestamp_secs};
+use super::{
+    LIBRARY_CACHE_TTL, home_content_width, page_horizontal_padding, page_top_padding,
+    section_header, unix_timestamp_secs,
+};
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::library::{card_grid_dimensions, playlist_cover};
 use crate::runtime::RUNTIME;
@@ -192,7 +195,7 @@ impl BrowserView {
                                 .into_any_element()
                         } else {
                             v_flex()
-                                .w_full()
+                                .size_full()
                                 .items_start()
                                 .gap_2()
                                 .child(cover)
@@ -230,15 +233,9 @@ impl BrowserView {
                     .collect::<Vec<_>>();
                 v_flex()
                     .w_full()
-                    .gap_3()
+                    .gap_1()
                     .when(!featured, |section| {
-                        section.child(
-                            div()
-                                .px_2()
-                                .text_size(if narrow { px(22.) } else { px(24.) })
-                                .font_semibold()
-                                .child(group.group_name.clone()),
-                        )
+                        section.child(section_header(group.group_name.clone(), narrow).px_2())
                     })
                     .child(
                         div()
@@ -258,36 +255,25 @@ impl BrowserView {
                     .w_full()
                     .items_center()
                     .px(page_horizontal_padding(narrow))
-                    .pt(if narrow { px(22.) } else { px(32.) })
+                    .pt(page_top_padding(narrow))
                     .pb_8()
                     .child(
                         v_flex()
                             .w_full()
                             .max_w(grid_width)
                             .gap_3()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .min_h_8()
-                                    .px_2()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_size(if narrow { px(22.) } else { px(24.) })
-                                            .font_semibold()
-                                            .child("排行榜"),
+                            .child(section_header("排行榜", narrow).px_2().when(
+                                self.charts.error.is_some(),
+                                |header| {
+                                    header.child(
+                                        Button::new("retry-charts").ghost().label("重试").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.load_charts(true, cx)
+                                            }),
+                                        ),
                                     )
-                                    .when(self.charts.error.is_some(), |header| {
-                                        header.child(
-                                            Button::new("retry-charts")
-                                                .ghost()
-                                                .label("重试")
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.load_charts(true, cx)
-                                                })),
-                                        )
-                                    }),
-                            )
+                                },
+                            ))
                             .when(self.charts.loading, |view| {
                                 view.child(
                                     h_flex()

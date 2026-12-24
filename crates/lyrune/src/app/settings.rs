@@ -20,7 +20,10 @@ use lyrune_api::Quality;
 use lyrune_audio::audio_cache_limit_bytes;
 
 use super::preferences::Preferences;
-use super::{LyruneView, bind_shortcuts, home_content_width, page_horizontal_padding};
+use super::{
+    LyruneView, bind_shortcuts, home_content_width, page_horizontal_padding, page_top_padding,
+    section_header,
+};
 use crate::design::{self, ColorTheme};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
@@ -1496,19 +1499,14 @@ impl Render for SettingsPage {
                     .w_full()
                     .justify_center()
                     .px(page_horizontal_padding(narrow))
-                    .pt(if narrow { px(22.) } else { px(32.) })
+                    .pt(page_top_padding(narrow))
                     .child(
                         v_flex()
                             .w_full()
                             .max_w(home_content_width(compact, narrow))
                             .gap_6()
                             .px_2()
-                            .child(
-                                div()
-                                    .text_size(if narrow { px(22.) } else { px(24.) })
-                                    .font_semibold()
-                                    .child("设置"),
-                            )
+                            .child(section_header("设置", narrow))
                             .child(
                                 TabBar::new("settings-tabs")
                                     .underline()

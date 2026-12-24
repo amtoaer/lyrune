@@ -1,7 +1,6 @@
+use std::ops::Range;
 use std::sync::Arc;
 
-use crate::http::cached_image_source;
-use crate::icons::{MediaIcon, media_icon_hsla};
 use gpui::{
     AnyElement, App, Context, Image, ImageFormat, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _,
@@ -20,6 +19,9 @@ use gpui_component::{
 };
 use lyrune_api::{SearchAlbum, SearchArtist, Track, UserPlaylist, UserPlaylistId};
 use tokio::sync::mpsc;
+
+use crate::http::cached_image_source;
+use crate::icons::{MediaIcon, media_icon_hsla};
 
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -398,8 +400,24 @@ impl ListDelegate for SearchCardGridDelegate {
     }
 }
 
+pub const SIDEBAR_LIST_MARGIN: Pixels = px(8.);
+
+pub fn sidebar_inset(window: &Window) -> Pixels {
+    if window.viewport_size().width < px(900.) {
+        px(20.)
+    } else {
+        px(24.)
+    }
+}
+
+struct PlaylistSection {
+    title: &'static str,
+    rows: Range<usize>,
+}
+
 pub struct PlaylistListDelegate {
     playlists: Vec<UserPlaylist>,
+    sections: Vec<PlaylistSection>,
     selected_index: Option<IndexPath>,
 }
 
@@ -407,13 +425,41 @@ impl PlaylistListDelegate {
     pub fn new() -> Self {
         Self {
             playlists: Vec::new(),
+            sections: Vec::new(),
             selected_index: None,
         }
     }
 
     pub fn set_playlists(&mut self, playlists: Vec<UserPlaylist>) {
+        self.sections.clear();
+        for (row, playlist) in playlists.iter().enumerate() {
+            let title = playlist_section(playlist);
+            if let Some(section) = self.sections.last_mut()
+                && section.title == title
+            {
+                section.rows.end += 1;
+            } else {
+                self.sections.push(PlaylistSection {
+                    title,
+                    rows: row..row + 1,
+                });
+            }
+        }
         self.playlists = playlists;
         self.selected_index = None;
+    }
+
+    pub fn playlist_index(&self, path: IndexPath) -> Option<usize> {
+        self.sections.get(path.section)?.rows.clone().nth(path.row)
+    }
+
+    pub fn index_path(&self, index: usize) -> Option<IndexPath> {
+        self.sections.iter().enumerate().find_map(|(i, section)| {
+            section
+                .rows
+                .contains(&index)
+                .then(|| IndexPath::new(index - section.rows.start).section(i))
+        })
     }
 
     pub fn update_playlist(&mut self, index: usize, playlist: UserPlaylist) {
@@ -437,7 +483,7 @@ impl PlaylistListDelegate {
     }
 
     pub fn set_selected(&mut self, index: usize) {
-        self.selected_index = Some(IndexPath::new(index));
+        self.selected_index = self.index_path(index);
     }
 
     pub fn playlist(&self, index: usize) -> Option<&UserPlaylist> {
@@ -446,6 +492,7 @@ impl PlaylistListDelegate {
 
     pub fn clear(&mut self) {
         self.playlists.clear();
+        self.sections.clear();
         self.selected_index = None;
     }
 }
@@ -453,8 +500,32 @@ impl PlaylistListDelegate {
 impl ListDelegate for PlaylistListDelegate {
     type Item = ListItem;
 
-    fn items_count(&self, _: usize, _: &App) -> usize {
-        self.playlists.len()
+    fn sections_count(&self, _: &App) -> usize {
+        self.sections.len()
+    }
+
+    fn items_count(&self, section: usize, _: &App) -> usize {
+        self.sections.get(section).map_or(0, |s| s.rows.len())
+    }
+
+    fn render_section_header(
+        &mut self,
+        section: usize,
+        window: &mut Window,
+        cx: &mut Context<ListState<Self>>,
+    ) -> Option<impl IntoElement> {
+        let title = self.sections.get(section)?.title;
+        Some(
+            h_flex()
+                .w_full()
+                .h(px(36.))
+                .pt(px(12.))
+                .pl(sidebar_inset(window) - SIDEBAR_LIST_MARGIN)
+                .font_medium()
+                .text_size(px(12.5))
+                .text_color(cx.theme().secondary_foreground.opacity(0.9))
+                .child(title),
+        )
     }
 
     fn set_selected_index(
@@ -473,28 +544,43 @@ impl ListDelegate for PlaylistListDelegate {
         window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item> {
-        let playlist = self.playlists.get(index.row)?.clone();
+        let row = self.playlist_index(index)?;
+        let playlist = self.playlists.get(row)?;
         let selected = self.selected_index == Some(index);
-        let subtitle = playlist_subtitle(&playlist);
-        let cover = playlist_cover(&playlist, px(44.), px(9.), window.scale_factor(), cx);
+        let subtitle = if matches!(playlist.id, UserPlaylistId::Favorite { .. })
+            && !playlist.owner.is_empty()
+        {
+            playlist.owner.clone()
+        } else {
+            format!("{} 首", playlist.track_count)
+        };
+        let cover = playlist_cover(playlist, px(44.), px(9.), window.scale_factor(), cx);
+        let narrow = window.viewport_size().width < px(900.);
+        let theme = cx.theme();
 
         Some(
-            ListItem::new(("playlist", index.row))
-                .selected(selected)
-                .h(px(64.))
-                .px_3()
+            ListItem::new(("playlist", row))
+                .h(px(60.))
+                .p_0()
                 .rounded(px(9.))
                 .child(
                     h_flex()
                         .w_full()
-                        .h(px(56.))
+                        .h(px(60.))
                         .min_w_0()
-                        .gap_3()
-                        .px_2()
+                        .pl(sidebar_inset(window) - SIDEBAR_LIST_MARGIN)
+                        .pr(if narrow { px(5.) } else { px(10.) })
                         .rounded(px(9.))
+                        .when(selected, |item| {
+                            item.bg(theme.sidebar.blend(theme.primary.opacity(0.16)))
+                                .text_color(theme.foreground.blend(theme.primary.opacity(0.55)))
+                        })
                         .child(cover)
                         .child(
                             v_flex()
+                                .debug_selector(move || format!("sidebar-playlist-{row}"))
+                                .ml(px(12.))
+                                .mr(if narrow { px(5.) } else { px(7.) })
                                 .min_w_0()
                                 .flex_1()
                                 .gap_0p5()
@@ -503,26 +589,25 @@ impl ListDelegate for PlaylistListDelegate {
                                         .w_full()
                                         .truncate()
                                         .font_medium()
-                                        .child(playlist.title),
+                                        .child(playlist.title.clone()),
                                 )
                                 .child(
                                     div()
                                         .w_full()
                                         .truncate()
                                         .text_xs()
-                                        .text_color(cx.theme().secondary_foreground)
+                                        .text_color(theme.secondary_foreground)
                                         .child(subtitle),
                                 ),
                         )
-                        .when(selected, |row| {
-                            row.child(
-                                div()
-                                    .w(px(3.))
-                                    .h(px(24.))
-                                    .rounded_full()
-                                    .bg(cx.theme().primary),
-                            )
-                        }),
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .w(px(3.))
+                                .h(px(24.))
+                                .rounded_full()
+                                .when(selected, |bar| bar.bg(theme.primary)),
+                        ),
                 ),
         )
     }
@@ -541,6 +626,11 @@ pub fn playlist_cover(
             let rgba: u32 = color.to_rgb().into();
             format!("#{rgba:08x}")
         };
+        let (transform, fill) = if size <= px(44.) {
+            ("translate(12 15) scale(.76)", "white")
+        } else {
+            ("translate(32.5 33.9) scale(.35)", "none")
+        };
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
 <defs><clipPath id="cover"><rect width="100" height="100" rx="{radius_percent}"/></clipPath></defs>
@@ -549,7 +639,7 @@ pub fn playlist_cover(
 <circle cx="82" cy="12" r="36" fill="{}" fill-opacity="0.28"/>
 <circle cx="14" cy="104" r="34" fill="{}" fill-opacity="0.22"/>
 </g>
-<path d="M50 73 27 52C10 37 20 19 36 22c7 1 11 7 14 12 3-5 7-11 14-12 16-3 26 15 9 30Z" transform="translate(32.5 33.9) scale(.35)" vector-effect="non-scaling-stroke" fill="none" stroke="{}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M50 73 27 52C10 37 20 19 36 22c7 1 11 7 14 12 3-5 7-11 14-12 16-3 26 15 9 30Z" transform="{transform}" vector-effect="non-scaling-stroke" fill="{fill}" stroke="{}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>"#,
             color(cx.theme().ring),
             color(cx.theme().primary),
@@ -1106,9 +1196,9 @@ fn track_columns(available_width: Pixels) -> Vec<Column> {
     columns
 }
 
-fn playlist_subtitle(playlist: &UserPlaylist) -> String {
-    let kind = match playlist.id {
-        UserPlaylistId::Liked => "已点赞的歌曲",
+fn playlist_section(playlist: &UserPlaylist) -> &'static str {
+    match playlist.id {
+        UserPlaylistId::Liked => "我喜欢",
         UserPlaylistId::Daily => "每日推荐",
         UserPlaylistId::Created { .. } => "创建的歌单",
         UserPlaylistId::Favorite { .. } => "收藏的歌单",
@@ -1118,11 +1208,6 @@ fn playlist_subtitle(playlist: &UserPlaylist) -> String {
         UserPlaylistId::Chart { .. } => "排行榜",
         UserPlaylistId::Search { .. } => "搜索结果",
         UserPlaylistId::Recommendation { .. } => "个性化推荐",
-    };
-    if playlist.owner.is_empty() {
-        format!("{kind} · {} 首", playlist.track_count)
-    } else {
-        format!("{kind} · {}", playlist.owner)
     }
 }
 

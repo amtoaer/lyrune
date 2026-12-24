@@ -75,7 +75,6 @@ pub enum MediaIcon {
     Play,
     Pause,
     Folder,
-    Library,
     Loading,
     Shuffle,
     SkipBack,
@@ -138,9 +137,6 @@ impl MediaIcon {
             Self::Pause => r#"<path d="M8 5v14"/><path d="M16 5v14"/>"#,
             Self::Folder => {
                 r#"<path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/>"#
-            }
-            Self::Library => {
-                r#"<rect width="7" height="18" x="3" y="3" rx="1"/><path d="M7 3v18"/><path d="m14.5 5.2 3.8-1a1.5 1.5 0 0 1 1.8 1.1l3.1 11.6a1.5 1.5 0 0 1-1.1 1.8l-3.8 1a1.5 1.5 0 0 1-1.8-1.1L13.4 7a1.5 1.5 0 0 1 1.1-1.8Z"/>"#
             }
             Self::Loading => r#"<path d="M21 12a9 9 0 1 1-5.2-8.2"/><path d="M21 3v6h-6"/>"#,
             Self::Shuffle => {

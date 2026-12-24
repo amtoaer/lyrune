@@ -15,7 +15,7 @@ use gpui_component::{
 use lyrune_api::{RecommendationKind, UserPlaylist, UserPlaylistId};
 
 use super::browser::BrowserView;
-use super::{home_content_width, page_horizontal_padding};
+use super::{home_content_width, page_horizontal_padding, page_top_padding, section_header};
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::library::playlist_cover;
 use crate::runtime::RUNTIME;
@@ -321,43 +321,29 @@ impl BrowserView {
                 v_flex()
                     .w_full()
                     .px(page_horizontal_padding(narrow))
-                    .pt(if narrow { px(22.) } else { px(32.) })
+                    .pt(page_top_padding(narrow))
                     .pb_8()
                     .child(
                         h_flex().w_full().justify_center().child(
                             v_flex()
                                 .w_full()
                                 .max_w(grid_width)
-                                .gap_6()
                                 .child(
                                     v_flex()
                                         .w_full()
+                                        .mb_6()
                                         .gap_3()
                                         .child(
-                                            h_flex()
-                                                .w_full()
-                                                .px_2()
-                                                .justify_between()
-                                                .child(
-                                                    div()
-                                                        .text_size(if narrow {
-                                                            px(22.)
-                                                        } else {
-                                                            px(24.)
-                                                        })
-                                                        .font_semibold()
-                                                        .child("智能推荐"),
-                                                )
-                                                .child(
-                                                    Button::new("home-charts")
-                                                        .ghost()
-                                                        .label("排行榜 ›")
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.show_charts(window, cx)
-                                                            },
-                                                        )),
-                                                ),
+                                            section_header("智能推荐", narrow).px_2().child(
+                                                Button::new("home-charts")
+                                                    .ghost()
+                                                    .label("排行榜 ›")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.show_charts(window, cx)
+                                                        },
+                                                    )),
+                                            ),
                                         )
                                         .child(
                                             div()
@@ -384,12 +370,7 @@ impl BrowserView {
                                     v_flex()
                                         .w_full()
                                         .px_2()
-                                        .child(
-                                            div()
-                                                .text_size(if narrow { px(22.) } else { px(24.) })
-                                                .font_semibold()
-                                                .child("今日歌单"),
-                                        )
+                                        .child(section_header("今日歌单", narrow))
                                         .when_some(self.home.error.clone(), |header, error| {
                                             header.child(
                                                 div()
@@ -402,6 +383,7 @@ impl BrowserView {
                                 .when(self.home.loading, |view| {
                                     view.child(
                                         h_flex()
+                                            .mt_6()
                                             .gap_2()
                                             .text_color(theme.muted_foreground)
                                             .child(
@@ -415,6 +397,7 @@ impl BrowserView {
                                 .when(self.home.error.is_some(), |view| {
                                     view.child(
                                         Button::new("retry-home")
+                                            .mt_6()
                                             .outline()
                                             .label("重新加载")
                                             .on_click(
@@ -423,9 +406,18 @@ impl BrowserView {
                                     )
                                 })
                                 .when(self.home.loaded && self.home.playlists.is_empty(), |view| {
-                                    view.child("QQ 音乐暂时没有返回可显示的歌单推荐")
+                                    view.child(
+                                        div().mt_6().child("QQ 音乐暂时没有返回可显示的歌单推荐"),
+                                    )
                                 })
-                                .child(h_flex().items_start().flex_wrap().gap_4().children(cards)),
+                                .child(
+                                    h_flex()
+                                        .mt_1()
+                                        .items_start()
+                                        .flex_wrap()
+                                        .gap_4()
+                                        .children(cards),
+                                ),
                         ),
                     ),
             );

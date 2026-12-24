@@ -10,6 +10,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     table::DataTable,
+    tooltip::Tooltip,
     v_flex,
 };
 use lyrune_api::{
@@ -24,7 +25,9 @@ use super::navigation::{
     SharedPlaylistResource, lock_resource, resolved_playlist_scroll_row, share_items,
     update_liked_playlist_resource,
 };
-use super::{LIBRARY_CACHE_TTL, PAGE_SIZE, page_horizontal_padding, unix_timestamp_secs};
+use super::{
+    LIBRARY_CACHE_TTL, PAGE_SIZE, detail_page_header, page_horizontal_padding, unix_timestamp_secs,
+};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
 use crate::library::playlist_cover;
@@ -846,8 +849,7 @@ impl BrowserView {
         });
         let owner_identity = owner.zip(owner_avatar_url);
         let has_tracks = !self.track_table.read(cx).delegate().tracks().is_empty();
-        let long_title = playlist_title_is_long(&playlist.title);
-        let title_size = if long_title {
+        let title_size = if playlist_title_is_long(&playlist.title) {
             if narrow {
                 px(22.)
             } else if compact {
@@ -862,15 +864,7 @@ impl BrowserView {
         } else {
             px(44.)
         };
-        let title_line_height = if long_title {
-            if narrow {
-                px(29.)
-            } else if compact {
-                px(36.)
-            } else {
-                px(46.)
-            }
-        } else if narrow {
+        let title_line_height = if narrow {
             px(36.)
         } else if compact {
             px(44.)
@@ -880,19 +874,17 @@ impl BrowserView {
         let chart_period = matches!(playlist.id, UserPlaylistId::Chart { .. })
             .then(|| self.render_chart_period(&playlist, cx));
         let has_metadata = owner_identity.is_some() || chart_period.is_some();
-        div()
-            .min_h(if narrow {
-                px(182.)
-            } else if compact {
-                px(206.)
-            } else {
-                px(238.)
+        let title = SharedString::from(playlist.title);
+        let text = StyledText::new(title.clone());
+        let layout = text.layout().clone();
+        let title = InteractiveText::new("playlist-title", text).tooltip(move |_, window, cx| {
+            (layout.text() != title.as_str()).then(|| {
+                Tooltip::new(title.clone())
+                    .max_w(px(400.))
+                    .build(window, cx)
             })
-            .w_full()
-            .flex_shrink_0()
-            .px(page_horizontal_padding(narrow))
-            .pt_4()
-            .pb_3()
+        });
+        detail_page_header(compact, narrow)
             .child(
                 h_flex()
                     .w_full()
@@ -932,15 +924,12 @@ impl BrowserView {
                                 div()
                                     .min_w_0()
                                     .w_full()
-                                    .when_else(
-                                        long_title,
-                                        |title| title.line_clamp(3),
-                                        |title| title.truncate(),
-                                    )
+                                    .h(title_line_height)
+                                    .truncate()
                                     .text_size(title_size)
                                     .line_height(title_line_height)
                                     .font_semibold()
-                                    .child(playlist.title),
+                                    .child(title),
                             )
                             .child(
                                 h_flex()

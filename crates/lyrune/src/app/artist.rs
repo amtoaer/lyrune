@@ -18,7 +18,9 @@ use lyrune_audio::AudioPlayer;
 
 use super::browser::BrowserView;
 use super::navigation::{MainContent, NavigationPage, SharedArtistResource, lock_resource};
-use super::{ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, page_horizontal_padding};
+use super::{
+    ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, detail_page_header, page_horizontal_padding,
+};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::{SearchCard, card_grid_dimensions};
@@ -290,18 +292,7 @@ impl BrowserView {
                     )
                 });
 
-        div()
-            .min_h(if narrow {
-                px(182.)
-            } else if compact {
-                px(206.)
-            } else {
-                px(238.)
-            })
-            .w_full()
-            .px(page_horizontal_padding(narrow))
-            .pt_4()
-            .pb_3()
+        detail_page_header(compact, narrow)
             .child(
                 h_flex()
                     .w_full()

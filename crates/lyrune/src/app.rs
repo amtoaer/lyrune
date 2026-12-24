@@ -30,7 +30,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui::{prelude::*, *};
 use gpui_base::motion::{Transition, transition};
 use gpui_component::{
-    ActiveTheme as _, Theme,
+    ActiveTheme as _, StyledExt as _, Theme,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
     notification::{Notification, NotificationList},
@@ -123,6 +123,35 @@ fn backdrop_coverage(backdrop_top: Pixels, top: Pixels, height: Pixels) -> f32 {
 
 fn page_horizontal_padding(narrow: bool) -> Pixels {
     if narrow { px(20.) } else { px(24.) }
+}
+
+fn page_top_padding(narrow: bool) -> Pixels {
+    if narrow { px(22.) } else { px(26.) }
+}
+
+fn section_header(title: impl IntoElement, narrow: bool) -> Div {
+    h_flex().w_full().min_h_8().justify_between().child(
+        div()
+            .text_size(if narrow { px(22.) } else { px(24.) })
+            .font_semibold()
+            .child(title),
+    )
+}
+
+fn detail_page_header(compact: bool, narrow: bool) -> Div {
+    v_flex()
+        .min_h(if narrow {
+            px(182.)
+        } else if compact {
+            px(206.)
+        } else {
+            px(238.)
+        })
+        .w_full()
+        .flex_shrink_0()
+        .px(page_horizontal_padding(narrow))
+        .pb_3()
+        .child(div().flex_1().min_h_4().max_h(page_top_padding(narrow)))
 }
 
 fn home_content_width(compact: bool, narrow: bool) -> Pixels {

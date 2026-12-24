@@ -388,11 +388,11 @@ pub(super) fn browsing_area(
     let compact = window.viewport_size().width < px(1120.);
     let narrow = window.viewport_size().width < px(900.);
     let (default_sidebar_width, min_sidebar_width, max_sidebar_width) = if narrow {
-        (216., 196., 240.)
+        (216., 196., 260.)
     } else if compact {
-        (248., 220., 300.)
+        (248., 220., 320.)
     } else {
-        (272., 236., 340.)
+        (272., 236., 380.)
     };
     let sidebar_width = px(preferences
         .read(cx)
@@ -436,14 +436,7 @@ pub(super) fn browsing_area(
                             .h_full()
                             .min_w_0()
                             .flex_1()
-                            .child(
-                                navigation.cached(
-                                    StyleRefinement::default()
-                                        .w_full()
-                                        .h(px(72.))
-                                        .flex_shrink_0(),
-                                ),
-                            )
+                            .child(navigation.cached(NavigationView::layout(narrow)))
                             .child(
                                 browser
                                     .clone()
@@ -793,6 +786,78 @@ mod tests {
                 HomeEntry::Button => matches!(browser.main_content, MainContent::Settings(_)),
                 HomeEntry::Logo => browser.main_content == MainContent::Home,
             }));
+        }
+    }
+
+    #[gpui::test]
+    fn test_sidebar_playlist_navigation(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, size};
+        use gpui_component::IndexPath;
+        use lyrune_api::{UserPlaylist, UserPlaylistId};
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let list = browser.read_with(cx, |browser, _| browser.playlist_list.clone());
+        let favorite = UserPlaylist {
+            id: UserPlaylistId::Favorite { diss_id: 23 },
+            title: "写代码时听的钢琴与原声吉他".into(),
+            ..UserPlaylist::liked()
+        };
+        let created = UserPlaylist {
+            id: UserPlaylistId::Created { tid: 12, dir_id: 1 },
+            title: "傍晚散步".into(),
+            ..UserPlaylist::liked()
+        };
+        for (width, title, path, playlists) in [
+            (
+                850.,
+                "sidebar-playlist-1",
+                IndexPath::new(0).section(1),
+                vec![UserPlaylist::liked(), favorite.clone()],
+            ),
+            (
+                1280.,
+                "sidebar-playlist-3",
+                IndexPath::new(1).section(2),
+                vec![
+                    UserPlaylist::liked(),
+                    created,
+                    UserPlaylist {
+                        id: UserPlaylistId::Favorite { diss_id: 22 },
+                        title: "民谣".into(),
+                        ..UserPlaylist::liked()
+                    },
+                    favorite.clone(),
+                ],
+            ),
+        ] {
+            cx.simulate_resize(size(px(width), px(760.)));
+            list.update(cx, |list, cx| {
+                list.delegate_mut().set_playlists(playlists);
+                cx.notify();
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = cx.debug_bounds(title).unwrap();
+            cx.simulate_click(bounds.center(), Modifiers::none());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(cx.debug_bounds(title), Some(bounds));
+            browser.read_with(cx, |browser, _| {
+                assert_eq!(browser.playlist.selected.as_ref().unwrap().id, favorite.id);
+            });
+            let liked = cx.debug_bounds("sidebar-playlist-0").unwrap();
+            cx.simulate_click(liked.center(), Modifiers::none());
+            cx.update(|window, cx| {
+                browser.update(cx, |browser, cx| browser.navigate_back(window, cx))
+            });
+            assert_eq!(
+                list.read_with(cx, |list, _| list.selected_index()),
+                Some(path)
+            );
         }
     }
 

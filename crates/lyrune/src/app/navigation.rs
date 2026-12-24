@@ -4,7 +4,6 @@
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use gpui::{App, AppContext as _, Context, Entity, Pixels, Window, px};
-use gpui_component::IndexPath;
 use hashbrown::HashMap;
 use lyrune_api::{
     PlaylistPage, SearchAlbum, SearchArtist, SearchPage, SearchResults, Track, UserPlaylist,
@@ -860,7 +859,8 @@ impl BrowserView {
                 resource,
             } => {
                 self.playlist_list.update(cx, |list, cx| {
-                    list.set_selected_index(selected_index.map(IndexPath::new), window, cx);
+                    let path = selected_index.and_then(|index| list.delegate().index_path(index));
+                    list.set_selected_index(path, window, cx);
                 });
                 self.open_playlist(
                     playlist,

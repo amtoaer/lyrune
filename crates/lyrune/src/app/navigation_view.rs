@@ -15,7 +15,7 @@ use super::{account::Account, preferences::Preferences};
 use crate::{
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
-    library::PlaylistListDelegate,
+    library::{PlaylistListDelegate, SIDEBAR_LIST_MARGIN, sidebar_inset},
     settings::HomeEntry,
 };
 
@@ -48,6 +48,15 @@ pub(super) struct NavigationView {
 }
 impl EventEmitter<NavigationAction> for NavigationView {}
 impl NavigationView {
+    pub(super) fn layout(narrow: bool) -> StyleRefinement {
+        let top_padding = if narrow { px(0.) } else { px(5.) };
+        StyleRefinement::default()
+            .w_full()
+            .h(px(72.) - top_padding)
+            .pt(top_padding)
+            .flex_shrink_0()
+    }
+
     pub(super) fn new(
         account: Entity<Account>,
         search_input: Entity<InputState>,
@@ -298,9 +307,7 @@ impl Render for NavigationView {
         let account = self.render_account(scale_factor, cx);
         div()
             .relative()
-            .h(px(72.))
-            .w_full()
-            .flex_shrink_0()
+            .refine_style(&Self::layout(narrow))
             .map(|header| {
                 if client_decorations {
                     header.child(
@@ -360,9 +367,11 @@ impl SidebarView {
     ) -> Self {
         let subscriptions = vec![
             cx.observe(&preferences, |_, _, cx| cx.notify()),
-            cx.subscribe(&playlist_list, |_, _, event: &ListEvent, cx| {
-                if let ListEvent::Select(index) | ListEvent::Confirm(index) = event {
-                    cx.emit(SelectPlaylist(index.row));
+            cx.subscribe(&playlist_list, |_, list, event: &ListEvent, cx| {
+                if let ListEvent::Select(path) | ListEvent::Confirm(path) = event
+                    && let Some(index) = list.read(cx).delegate().playlist_index(*path)
+                {
+                    cx.emit(SelectPlaylist(index));
                 }
             }),
         ];
@@ -400,22 +409,13 @@ impl Render for SidebarView {
         let logo = h_flex()
             .id("window-drag-logo")
             .debug_selector(|| "sidebar-logo".into())
-            .h(px(64.))
-            .mb_2()
-            .px_5()
-            .gap_3()
+            .h(px(66.))
+            .flex_shrink_0()
+            .pt(px(6.))
+            .pl(sidebar_inset(window) - px(3.))
+            .gap(px(17.))
             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(42.)))
-            .child(
-                v_flex()
-                    .gap_0p5()
-                    .child(div().font_semibold().child("Lyrune"))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("QQ Music Player"),
-                    ),
-            )
+            .child(div().text_size(px(18.)).font_semibold().child("Lyrune"))
             .when(client_decorations, |logo| self.window_drag_region(logo, cx))
             .when(logo_is_home, |logo| {
                 logo.cursor_pointer()
@@ -428,40 +428,10 @@ impl Render for SidebarView {
             .bg(theme.sidebar)
             .child(logo)
             .child(
-                h_flex().h(px(60.)).px_5().justify_between().child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            div()
-                                .size(px(34.))
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(media_icon_hsla(
-                                    MediaIcon::Library,
-                                    theme.secondary_foreground,
-                                    px(20.),
-                                )),
-                        )
-                        .child(
-                            v_flex()
-                                .gap_0p5()
-                                .child(div().font_semibold().child("音乐库"))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child("你的 QQ 音乐歌单"),
-                                ),
-                        ),
-                ),
-            )
-            .child(
                 div()
                     .flex_1()
                     .min_h_0()
-                    .px_3()
+                    .px(SIDEBAR_LIST_MARGIN)
                     .pb_3()
                     .child(List::new(&self.playlist_list).size_full()),
             )

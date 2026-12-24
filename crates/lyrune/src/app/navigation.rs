@@ -488,7 +488,6 @@ pub(super) enum NavigationPage {
     },
     Playlist {
         playlist: UserPlaylist,
-        selected_index: Option<usize>,
         scroll_position: PlaylistScrollPosition,
         resource: Option<SharedPlaylistResource>,
     },
@@ -705,7 +704,6 @@ impl BrowserView {
                 };
                 NavigationPage::Playlist {
                     playlist,
-                    selected_index: self.playlist.selected_index,
                     scroll_position,
                     resource: self.playlist.resource.clone(),
                 }
@@ -818,9 +816,6 @@ impl BrowserView {
                 self.artist
                     .scroll_handle
                     .set_offset(gpui::point(px(0.), scroll_offset));
-                self.playlist_list.update(cx, |list, cx| {
-                    list.set_selected_index(None, window, cx);
-                });
                 self.search.resource = None;
                 self.playlist.resource = None;
                 let resource = resource.unwrap_or_else(|| {
@@ -828,6 +823,7 @@ impl BrowserView {
                         .artist(self.account.read(cx).id().unwrap_or(0), artist.mid.as_str())
                 });
                 self.open_artist(artist, resource, cx);
+                self.sync_playlist_selection(window, cx);
             }
             NavigationPage::ArtistAlbums {
                 artist,
@@ -854,14 +850,14 @@ impl BrowserView {
             }
             NavigationPage::Playlist {
                 playlist,
-                selected_index,
                 scroll_position,
                 resource,
             } => {
-                self.playlist_list.update(cx, |list, cx| {
-                    let path = selected_index.and_then(|index| list.delegate().index_path(index));
-                    list.set_selected_index(path, window, cx);
-                });
+                let selected_index = self
+                    .playlist_list
+                    .read(cx)
+                    .delegate()
+                    .position(&playlist.id);
                 self.open_playlist(
                     playlist,
                     selected_index,
@@ -871,6 +867,7 @@ impl BrowserView {
                     resource,
                     cx,
                 );
+                self.sync_playlist_selection(window, cx);
             }
         }
         self.page_resource_cache.prune();

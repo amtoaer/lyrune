@@ -64,6 +64,8 @@ pub enum MediaIcon {
     ChevronDown,
     Home,
     Search,
+    Pin,
+    Sort,
     Music,
     Artist,
     Album,
@@ -116,6 +118,8 @@ impl MediaIcon {
                 r#"<path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/>"#
             }
             Self::Search => r#"<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>"#,
+            Self::Pin => r#"<path d="M15 3l6 6-3 1-4 5-1 4-8-8 4-1 5-4zM9 15l-6 6"/>"#,
+            Self::Sort => r#"<path d="M3 6h11M3 12h8M3 18h5M18 5v14m-4-4 4 4 4-4"/>"#,
             Self::Music => {
                 r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
             }

@@ -264,7 +264,7 @@ fn parse_search_artist(value: &Value) -> Result<SearchArtist> {
     })
 }
 
-fn parse_search_album(value: &Value) -> Result<SearchAlbum> {
+pub(super) fn parse_search_album(value: &Value) -> Result<SearchAlbum> {
     let mid = string_field(value, &["albumMID", "albumMid", "mid"])
         .filter(|mid| !mid.trim().is_empty())
         .context("专辑缺少 mid")?;

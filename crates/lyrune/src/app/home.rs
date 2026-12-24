@@ -330,6 +330,7 @@ impl BrowserView {
                                 .max_w(grid_width)
                                 .child(
                                     v_flex()
+                                        .debug_selector(|| "home-recommendations".into())
                                         .w_full()
                                         .mb_6()
                                         .gap_3()

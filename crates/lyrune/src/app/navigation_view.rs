@@ -2,21 +2,22 @@
 
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
     avatar::Avatar,
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{Escape, Input, InputEvent, InputState},
     list::{List, ListEvent, ListState},
+    menu::{DropdownMenu as _, PopupMenuItem},
     v_flex,
 };
 
-use super::{account::Account, preferences::Preferences};
+use super::{account::Account, page_top_padding, preferences::Preferences};
 use crate::{
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
-    library::{PlaylistListDelegate, SIDEBAR_LIST_MARGIN, sidebar_inset},
-    settings::HomeEntry,
+    library::{LibraryFilter, PinAction, PlaylistListDelegate, SIDEBAR_LIST_MARGIN, sidebar_inset},
+    settings::{HomeEntry, LibrarySort},
 };
 
 #[derive(PartialEq)]
@@ -349,39 +350,314 @@ impl Render for NavigationView {
     }
 }
 
-pub(super) struct SelectPlaylist(pub(super) usize);
+pub(super) enum LibraryAction {
+    Select(usize),
+    Filter(LibraryFilter),
+    Sort(LibrarySort),
+    Pin(PinAction),
+    Query(String),
+}
+
 pub(super) struct GoHome;
 pub(super) struct SidebarView {
     preferences: Entity<Preferences>,
     playlist_list: Entity<ListState<PlaylistListDelegate>>,
+    search_input: Entity<InputState>,
+    search_open: bool,
+    filter_bounds: Vec<Bounds<Pixels>>,
     window_drag_pressed: bool,
     _subscriptions: Vec<Subscription>,
 }
-impl EventEmitter<SelectPlaylist> for SidebarView {}
+impl EventEmitter<LibraryAction> for SidebarView {}
 impl EventEmitter<GoHome> for SidebarView {}
 impl SidebarView {
     pub(super) fn new(
         preferences: Entity<Preferences>,
         playlist_list: Entity<ListState<PlaylistListDelegate>>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("搜索")
+                .context_menu(false)
+        });
         let subscriptions = vec![
             cx.observe(&preferences, |_, _, cx| cx.notify()),
+            cx.subscribe(&search_input, |this, input, event: &InputEvent, cx| {
+                if this.search_open && matches!(event, InputEvent::Change) {
+                    cx.emit(LibraryAction::Query(input.read(cx).value().to_string()));
+                }
+            }),
+            cx.subscribe(&playlist_list, |_, _, event: &PinAction, cx| {
+                cx.emit(LibraryAction::Pin(event.clone()));
+            }),
             cx.subscribe(&playlist_list, |_, list, event: &ListEvent, cx| {
-                if let ListEvent::Select(path) | ListEvent::Confirm(path) = event
+                if let ListEvent::Confirm(path) = event
                     && let Some(index) = list.read(cx).delegate().playlist_index(*path)
                 {
-                    cx.emit(SelectPlaylist(index));
+                    cx.emit(LibraryAction::Select(index));
                 }
             }),
         ];
         Self {
             preferences,
             playlist_list,
+            search_input,
+            search_open: false,
+            filter_bounds: Vec::new(),
             window_drag_pressed: false,
             _subscriptions: subscriptions,
         }
     }
+    pub(super) fn attach_window(&self, window: &mut Window, cx: &mut App) {
+        self.search_input
+            .update(cx, |input, cx| input.attach_window(window, cx));
+    }
+
+    pub(super) fn reset_search(&mut self, cx: &mut Context<Self>) {
+        self.search_open = false;
+        cx.notify();
+    }
+
+    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_search(cx);
+        let input = self.search_input.read(cx);
+        let has_query = input.text().len() > 0;
+        if input.focus_handle(cx).is_focused(window) {
+            window.blur(cx);
+        }
+        if has_query {
+            cx.emit(LibraryAction::Query(String::new()));
+        }
+    }
+
+    fn library_filters(&self, filter: LibraryFilter, window: &Window, cx: &Context<Self>) -> Div {
+        use LibraryFilter::*;
+
+        let theme = cx.theme();
+        let narrow = window.viewport_size().width < px(900.);
+        let compact = window.viewport_size().width < px(1120.);
+        let secondary = theme.primary.blend(theme.sidebar.opacity(0.14));
+        let chip = |id: &'static str, label: &'static str, value: LibraryFilter| {
+            let subfilter = matches!(value, Created | Favorites);
+            let active =
+                filter == value || value == Playlists && matches!(filter, Created | Favorites);
+            let target = match (active, subfilter) {
+                (false, _) => value,
+                (true, true) => Playlists,
+                (true, false) => All,
+            };
+            Button::new(id)
+                .debug_selector(move || id.into())
+                .ghost()
+                .small()
+                .px_2()
+                .when(narrow, |button| button.xsmall())
+                .when(filter == Playlists, |button| {
+                    button
+                        .flex_initial()
+                        .px_0()
+                        .w(rems(if subfilter { 4.25 } else { 2.5 }))
+                })
+                .h(px(30.))
+                .min_w_0()
+                .rounded_full()
+                .selected(active)
+                .toggled(active)
+                .bg(theme.foreground.opacity(0.075))
+                .when(active, |button| {
+                    button
+                        .bg(if subfilter { secondary } else { theme.primary })
+                        .text_color(theme.primary_foreground)
+                })
+                .label(label)
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(LibraryAction::Filter(target))))
+        };
+        let row = h_flex()
+            .gap_1p5()
+            .when(compact, |row| row.gap_1())
+            .when(filter == Playlists, |row| {
+                row.w_full()
+                    .self_center()
+                    .min_w(px(if narrow { 180. } else { 204. }))
+            })
+            .when(self.search_open, |row| {
+                row.on_children_prepainted(cx.processor(|this, bounds, _, _| {
+                    this.filter_bounds = bounds;
+                }))
+            })
+            .when(filter != All, |row| {
+                row.child(
+                    Button::new("library-clear")
+                        .debug_selector(|| "library-clear".into())
+                        .ghost()
+                        .size(px(30.))
+                        .p_0()
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(theme.foreground.opacity(0.075))
+                        .tooltip("清除筛选")
+                        .child(media_icon_hsla(
+                            MediaIcon::WindowClose,
+                            theme.secondary_foreground,
+                            px(16.),
+                        ))
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(LibraryAction::Filter(All)))),
+                )
+            });
+        let playlists = || chip("library-playlists", "歌单", Playlists);
+        let artists = || chip("library-artists", "艺人", Artists);
+        let albums = || chip("library-albums", "专辑", Albums);
+        let created = || chip("library-created", "我创建的", Created);
+        let favorites = || chip("library-favorites", "我收藏的", Favorites);
+        match filter {
+            All => row.child(playlists()).child(artists()).child(albums()),
+            Artists => row.child(artists()),
+            Albums => row.child(albums()),
+            Playlists => row.child(playlists()).child(created()).child(favorites()),
+            Created | Favorites => row.child(
+                h_flex()
+                    .rounded_full()
+                    .bg(secondary)
+                    .child(playlists())
+                    .child(if filter == Created {
+                        created()
+                    } else {
+                        favorites()
+                    }),
+            ),
+        }
+    }
+
+    fn library_controls(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let library = self.playlist_list.read(cx).delegate();
+        let sort = library.preferences.sort;
+        let view = cx.entity();
+        let sort_label = |sort| match sort {
+            LibrarySort::Recent => "最近播放",
+            LibrarySort::Name => "名称",
+        };
+        let toolbar = h_flex()
+            .h(px(34.))
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .when_else(
+                self.search_open,
+                |row| {
+                    let dismiss = || {
+                        cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                            if event.button == MouseButton::Left
+                                && this.search_input.read(cx).text().len() > 0
+                                && this
+                                    .filter_bounds
+                                    .iter()
+                                    .any(|bounds| bounds.contains(&event.position))
+                            {
+                                return;
+                            }
+                            cx.defer_in(window, Self::close_search);
+                        })
+                    };
+                    row.child(
+                        div()
+                            .debug_selector(|| "library-search-input".into())
+                            .flex_1()
+                            .min_w_0()
+                            .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                                this.playlist_list
+                                    .update(cx, |list, cx| list.focus(window, cx));
+                                this.close_search(window, cx);
+                            }))
+                            .on_mouse_up_out(MouseButton::Left, dismiss())
+                            .on_mouse_up_out(MouseButton::Right, dismiss())
+                            .child(
+                                Input::new(&self.search_input)
+                                    .small()
+                                    .h(px(30.))
+                                    .w_full()
+                                    .rounded_full()
+                                    .aria_label("搜索音乐库")
+                                    .cleanable(true),
+                            ),
+                    )
+                },
+                |row| {
+                    row.child(
+                        Button::new("library-search")
+                            .debug_selector(|| "library-search".into())
+                            .ghost()
+                            .size(px(32.))
+                            .p_0()
+                            .rounded_full()
+                            .tooltip("搜索音乐库")
+                            .child(media_icon_hsla(
+                                MediaIcon::Search,
+                                theme.secondary_foreground,
+                                px(18.),
+                            ))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.search_open = true;
+                                this.search_input.update(cx, |input, cx| {
+                                    input.set_value(String::new(), window, cx);
+                                    input.focus(window, cx);
+                                });
+                                cx.notify();
+                            })),
+                    )
+                },
+            )
+            .child(
+                Button::new("library-sort")
+                    .flex_shrink_0()
+                    .debug_selector(|| "library-sort".into())
+                    .ghost()
+                    .small()
+                    .h(px(30.))
+                    .px_1p5()
+                    .rounded_full()
+                    .accessibility_label(format!("排序方式：{}", sort_label(sort)))
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .text_color(theme.secondary_foreground)
+                            .child(sort_label(sort))
+                            .child(media_icon_hsla(
+                                MediaIcon::Sort,
+                                theme.secondary_foreground,
+                                px(16.),
+                            )),
+                    )
+                    .dropdown_menu(move |menu, window, _| {
+                        [LibrarySort::Recent, LibrarySort::Name].into_iter().fold(
+                            menu,
+                            |menu, value| {
+                                menu.item(
+                                    PopupMenuItem::new(sort_label(value))
+                                        .checked(sort == value)
+                                        .on_click(
+                                            window.listener_for(&view, move |_, _, _, cx| {
+                                                cx.emit(LibraryAction::Sort(value))
+                                            }),
+                                        ),
+                                )
+                            },
+                        )
+                    }),
+            );
+        v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .px(sidebar_inset(window) - px(4.))
+            .gap_2()
+            .pb_1()
+            .child(self.library_filters(library.filter, window, cx))
+            .child(toolbar)
+    }
+
     fn window_drag_region(&self, region: Stateful<Div>, cx: &Context<Self>) -> Stateful<Div> {
         region
             .on_mouse_down_out(cx.listener(|this, _, _, _| this.window_drag_pressed = false))
@@ -404,14 +680,14 @@ impl SidebarView {
 impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let narrow = window.viewport_size().width < px(900.);
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
         let logo_is_home = self.preferences.read(cx).settings.home_entry == HomeEntry::Logo;
         let logo = h_flex()
+            .refine_style(&NavigationView::layout(narrow))
             .id("window-drag-logo")
             .debug_selector(|| "sidebar-logo".into())
-            .h(px(66.))
-            .flex_shrink_0()
-            .pt(px(6.))
+            .mb(page_top_padding(narrow))
             .pl(sidebar_inset(window) - px(3.))
             .gap(px(17.))
             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(42.)))
@@ -427,6 +703,7 @@ impl Render for SidebarView {
             .flex_shrink_0()
             .bg(theme.sidebar)
             .child(logo)
+            .child(self.library_controls(window, cx))
             .child(
                 div()
                     .flex_1()

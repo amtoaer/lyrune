@@ -23,7 +23,7 @@ use super::{
     home::HomePageState,
     navigation::{self, MainContent, NavigationHistory, PageResourceCache},
     navigation_view::{
-        GoHome, NavigationAction, NavigationInput, NavigationView, SelectPlaylist, SidebarView,
+        GoHome, LibraryAction, NavigationAction, NavigationInput, NavigationView, SidebarView,
     },
     playback::{Playback, PlaybackEvent},
     playlists::{PlaylistPageKey, PlaylistPageState},
@@ -32,7 +32,10 @@ use super::{
     settings::SettingsAction,
 };
 use crate::{
-    library::{PlaylistListDelegate, SearchCardGridDelegate, TrackTableDelegate, TrackTableEvent},
+    library::{
+        FavoriteTarget, PlaylistListDelegate, SearchCardGridDelegate, TrackTableDelegate,
+        TrackTableEvent,
+    },
     settings::{HomeEntry, LibraryCache},
     singleflight::SingleFlight,
 };
@@ -67,16 +70,17 @@ pub(super) struct BrowserView {
     pub(super) liked_tracks: HashMap<String, bool>,
     pub(super) liked_state_loading: HashSet<String>,
     pub(super) liked_toggle_loading: HashSet<String>,
+    pub(super) pending_playlist_favorites: HashSet<FavoriteTarget>,
     pub(super) account: Entity<Account>,
     pub(super) preferences: Entity<Preferences>,
     pub(super) playback: Entity<Playback>,
     pub(super) protocol_client: Option<ProtocolClient>,
     pub(super) update_check_in_progress: Entity<bool>,
     navigation_view: Entity<NavigationView>,
-    sidebar_view: Entity<SidebarView>,
+    pub(super) sidebar_view: Entity<SidebarView>,
     content_width: Pixels,
     pub(super) account_menu_open: bool,
-    window_handle: AnyWindowHandle,
+    pub(super) window_handle: AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
     _window_subscriptions: Vec<Subscription>,
     #[cfg(test)]
@@ -170,7 +174,7 @@ impl BrowserView {
         let navigation_view =
             cx.new(|cx| NavigationView::new(account.clone(), search_input.clone(), cx));
         let sidebar_view =
-            cx.new(|cx| SidebarView::new(preferences.clone(), playlist_list.clone(), cx));
+            cx.new(|cx| SidebarView::new(preferences.clone(), playlist_list.clone(), window, cx));
         let subscriptions = vec![
             cx.observe(&preferences, |_, _, cx| cx.notify()),
             cx.observe(&account, |_, _, cx| cx.notify()),
@@ -184,6 +188,7 @@ impl BrowserView {
                     PlaybackEvent::TrackStarted { mid, .. } => {
                         this.ensure_track_like_state(mid.clone(), cx)
                     }
+                    PlaybackEvent::PlaylistPlayed(id) => this.record_library_play(id, cx),
                     PlaybackEvent::PlayBrowsedTrack => {
                         if !this.track_table.read(cx).delegate().tracks().is_empty() {
                             this.select_track(None, cx);
@@ -294,6 +299,7 @@ impl BrowserView {
             liked_tracks: HashMap::new(),
             liked_state_loading: HashSet::new(),
             liked_toggle_loading: HashSet::new(),
+            pending_playlist_favorites: HashSet::new(),
             account_menu_open: false,
             window_handle: window.window_handle(),
             _subscriptions: subscriptions,
@@ -311,13 +317,16 @@ impl BrowserView {
         if let MainContent::Settings(page) = &self.main_content {
             page.update(cx, |page, cx| page.attach_window(window, cx));
         }
+        self.sidebar_view
+            .update(cx, |sidebar, cx| sidebar.attach_window(window, cx));
         self.window_handle = window.window_handle();
+        self.sync_playlist_selection(window, cx);
         self._window_subscriptions = vec![
             cx.subscribe_in(
                 &self.sidebar_view,
                 window,
-                |this, _, event: &SelectPlaylist, window, cx| {
-                    this.select_playlist(event.0, window, cx)
+                |this, _, event: &LibraryAction, window, cx| {
+                    this.handle_library_action(event, window, cx)
                 },
             ),
             cx.subscribe_in(
@@ -521,7 +530,7 @@ mod tests {
     use crate::app::{
         account::Account,
         lyrics_loading::LyricsCache,
-        playback::{Playback, PlaybackState},
+        playback::{Playback, PlaybackEvent, PlaybackState},
         preferences::Preferences,
     };
     use crate::design::{AppFonts, ColorTheme};
@@ -792,8 +801,10 @@ mod tests {
     #[gpui::test]
     fn test_sidebar_playlist_navigation(cx: &mut TestAppContext) {
         use gpui::{Modifiers, size};
-        use gpui_component::IndexPath;
+        use gpui_component::{IndexPath, scroll::Scrollbar};
         use lyrune_api::{UserPlaylist, UserPlaylistId};
+
+        use crate::library::SIDEBAR_LIST_MARGIN;
 
         cx.update(gpui_component::init);
         let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
@@ -817,13 +828,13 @@ mod tests {
             (
                 850.,
                 "sidebar-playlist-1",
-                IndexPath::new(0).section(1),
+                IndexPath::new(1),
                 vec![UserPlaylist::liked(), favorite.clone()],
             ),
             (
                 1280.,
                 "sidebar-playlist-3",
-                IndexPath::new(1).section(2),
+                IndexPath::new(3),
                 vec![
                     UserPlaylist::liked(),
                     created,
@@ -846,6 +857,9 @@ mod tests {
             cx.simulate_click(bounds.center(), Modifiers::none());
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(cx.debug_bounds(title), Some(bounds));
+            let indicator = cx.debug_bounds("sidebar-selection").unwrap();
+            let list_right = cx.debug_bounds("sidebar-logo").unwrap().right() - SIDEBAR_LIST_MARGIN;
+            assert!(indicator.right() <= list_right - Scrollbar::width());
             browser.read_with(cx, |browser, _| {
                 assert_eq!(browser.playlist.selected.as_ref().unwrap().id, favorite.id);
             });
@@ -859,6 +873,322 @@ mod tests {
                 Some(path)
             );
         }
+    }
+
+    #[gpui::test]
+    fn test_library_controls(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton, size};
+        use gpui_component::{IndexPath, list::ListDelegate};
+        use lyrune_api::{UserPlaylist, UserPlaylistId};
+
+        use crate::{library::LibraryFilter, settings::LibrarySort};
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let list = browser.read_with(cx, |browser, _| browser.playlist_list.clone());
+        let album = UserPlaylist {
+            id: UserPlaylistId::Album {
+                mid: "album".into(),
+            },
+            title: "1989".into(),
+            owner: "Taylor Swift".into(),
+            ..UserPlaylist::liked()
+        };
+        let favorite = UserPlaylist {
+            id: UserPlaylistId::Favorite { diss_id: 42 },
+            title: "JPOP".into(),
+            ..UserPlaylist::liked()
+        };
+        list.update(cx, |list, cx| {
+            list.delegate_mut()
+                .set_playlists(vec![UserPlaylist::liked(), favorite.clone()]);
+            list.delegate_mut().set_favorite_albums(vec![album.clone()]);
+            cx.notify();
+        });
+        for width in [1280., 1000., 850.] {
+            cx.simulate_resize(size(px(width), px(760.)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                cx.debug_bounds("library-playlists").unwrap().top(),
+                cx.debug_bounds("home-recommendations").unwrap().top()
+            );
+        }
+        let click = |id: &'static str, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let point = cx.debug_bounds(id).unwrap().center();
+            cx.simulate_click(point, Modifiers::none());
+        };
+        click("sidebar-playlist-2", cx);
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+            assert!(list.delegate().preferences.recently_played.is_empty());
+        });
+        let playback = browser.read_with(cx, |browser, _| browser.playback.clone());
+        playback.update(cx, |_, cx| {
+            cx.emit(PlaybackEvent::PlaylistPlayed(album.id.clone()))
+        });
+        click("library-sort", cx);
+        cx.simulate_keystrokes("down enter");
+        list.read_with(cx, |list, _| {
+            assert_eq!(
+                list.delegate().preferences.recently_played,
+                std::slice::from_ref(&album.id)
+            );
+            assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+            assert_eq!(list.delegate().playlist_index(IndexPath::new(2)), Some(2));
+        });
+        click("library-playlists", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-artists").is_none());
+        let parent = cx.debug_bounds("library-playlists").unwrap();
+        assert_eq!(
+            cx.debug_bounds("library-created").unwrap().center().y,
+            parent.center().y
+        );
+        click("library-favorites", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-created").is_none());
+        assert_eq!(
+            cx.debug_bounds("library-favorites").unwrap().left(),
+            cx.debug_bounds("library-playlists").unwrap().right()
+        );
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().filter, LibraryFilter::Favorites);
+            assert_eq!(list.delegate().items_count(0, cx), 1);
+            assert_eq!(list.selected_index(), None);
+        });
+        click("library-favorites", cx);
+        assert_eq!(
+            list.read_with(cx, |list, _| list.delegate().filter),
+            LibraryFilter::Playlists
+        );
+        click("library-clear", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let sort = cx.debug_bounds("library-sort").unwrap();
+        click("library-search", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let input = cx.debug_bounds("library-search-input").unwrap();
+        assert_eq!(cx.debug_bounds("library-sort"), Some(sort));
+        assert!(sort.left() - input.right() >= px(16.));
+        cx.simulate_click(input.center(), Modifiers::none());
+        cx.simulate_input("sWift");
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().items_count(0, cx), 1);
+            assert_eq!(list.selected_index(), Some(IndexPath::new(0)));
+        });
+        click("library-playlists", cx);
+        click("library-favorites", cx);
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().filter, LibraryFilter::Favorites);
+            assert_eq!(list.delegate().items_count(0, cx), 0);
+        });
+        click("library-clear", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-search-input").is_some());
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().filter, LibraryFilter::All);
+            assert_eq!(list.delegate().items_count(0, cx), 1);
+        });
+        cx.simulate_keystrokes("escape");
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().items_count(0, cx), 3);
+            assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+        });
+        click("library-search", cx);
+        cx.simulate_input("jpop");
+        click("sidebar-playlist-1", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-search-input").is_none());
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().items_count(0, cx), 3);
+            assert_eq!(list.selected_index(), Some(IndexPath::new(1)));
+        });
+        click("sidebar-playlist-2", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = cx.debug_bounds("sidebar-playlist-1").unwrap().center();
+        cx.simulate_mouse_down(row, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(row, MouseButton::Right, Modifiers::none());
+        cx.simulate_keystrokes("down enter");
+        list.read_with(cx, |list, _| {
+            assert_eq!(
+                list.delegate().preferences.pinned,
+                [UserPlaylistId::Liked, favorite.id.clone()]
+            );
+            assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let first = cx.debug_bounds("sidebar-playlist-0").unwrap().center();
+        let second = cx.debug_bounds("sidebar-playlist-1").unwrap().center();
+        cx.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            first + gpui::point(px(0.), px(9.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(second, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(second, MouseButton::Left, Modifiers::none());
+        list.read_with(cx, |list, _| {
+            assert_eq!(
+                list.delegate().preferences.pinned,
+                [favorite.id, UserPlaylistId::Liked]
+            );
+            assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+        });
+        click("library-search", cx);
+        click("library-sort", cx);
+        cx.simulate_keystrokes("down down enter");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-search").is_some());
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.delegate().preferences.sort, LibrarySort::Name);
+            assert_eq!(list.delegate().playlist_index(IndexPath::new(0)), Some(1));
+        });
+        browser.read_with(cx, |browser, cx| {
+            assert_eq!(browser.playlist.selected.as_ref().unwrap().id, album.id);
+            assert!(browser.search_input.read(cx).value().is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn test_playlist_favorite_navigation(cx: &mut TestAppContext) {
+        use crate::library::FavoriteTarget;
+        use gpui_component::IndexPath;
+        use lyrune_api::{UserPlaylist, UserPlaylistId};
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let list = browser.read_with(cx, |browser, _| browser.playlist_list.clone());
+        let first = UserPlaylist {
+            id: UserPlaylistId::Favorite { diss_id: 21 },
+            ..UserPlaylist::liked()
+        };
+        let second = UserPlaylist {
+            id: UserPlaylistId::Favorite { diss_id: 22 },
+            ..UserPlaylist::liked()
+        };
+        let recommended = UserPlaylist {
+            id: UserPlaylistId::Recommended { diss_id: 21 },
+            ..first.clone()
+        };
+        list.update(cx, |list, _| {
+            list.delegate_mut().set_playlists(vec![
+                UserPlaylist::liked(),
+                first.clone(),
+                second.clone(),
+            ]);
+        });
+        cx.update(|window, cx| {
+            browser.update(cx, |browser, cx| {
+                browser.select_playlist(2, window, cx);
+                browser.select_playlist(1, window, cx);
+            });
+        });
+        browser.update(cx, |browser, cx| {
+            browser.apply_playlist_favorite(7, first.clone(), false, cx);
+            assert_eq!(browser.playlist.selected.as_ref().unwrap().id, first.id);
+            assert_eq!(browser.playlist.selected_index, None);
+        });
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected_index(), None);
+            assert_eq!(
+                list.delegate().favorite_state(&recommended.id),
+                Some((FavoriteTarget::Playlist(21), false))
+            );
+        });
+        cx.update(|window, cx| {
+            browser.update(cx, |browser, cx| browser.navigate_back(window, cx));
+        });
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected_index(), Some(IndexPath::new(1)));
+            assert_eq!(list.delegate().playlist(1).unwrap().id, second.id);
+        });
+        browser.update(cx, |browser, cx| {
+            browser.apply_playlist_favorite(7, recommended, true, cx)
+        });
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected_index(), Some(IndexPath::new(1)));
+            assert_eq!(
+                list.delegate().favorite_state(&first.id),
+                Some((FavoriteTarget::Playlist(21), true))
+            );
+            assert_eq!(list.delegate().playlist(2).unwrap().id, first.id);
+        });
+    }
+
+    #[gpui::test]
+    fn test_followed_artist_navigation(cx: &mut TestAppContext) {
+        use gpui_component::IndexPath;
+        use lyrune_api::{SearchArtist, UserPlaylist, UserPlaylistId};
+
+        use crate::library::FavoriteTarget;
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let list = browser.read_with(cx, |browser, _| browser.playlist_list.clone());
+        let artist = SearchArtist {
+            mid: "mid".into(),
+            name: "Artist".into(),
+            cover_url: None,
+        };
+        let album = UserPlaylist {
+            id: UserPlaylistId::Album {
+                mid: artist.mid.clone(),
+            },
+            ..UserPlaylist::liked()
+        };
+        let entry = artist.clone().into_playlist();
+        list.update(cx, |list, cx| {
+            let delegate = list.delegate_mut();
+            delegate.set_playlists(vec![UserPlaylist::liked()]);
+            delegate.set_favorite_albums(vec![album.clone()]);
+            assert_eq!(delegate.favorite_state(&entry.id), None);
+            delegate.set_followed_artists(vec![artist.clone()]);
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let row = cx.debug_bounds("sidebar-playlist-2").unwrap();
+        cx.simulate_click(row.center(), gpui::Modifiers::none());
+        browser.update(cx, |browser, cx| {
+            assert!(browser.main_content == MainContent::Artist);
+            assert_eq!(browser.artist.selected.as_ref(), Some(&artist));
+            browser.apply_playlist_favorite(7, entry.clone(), false, cx);
+            assert!(browser.main_content == MainContent::Artist);
+        });
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected_index(), None);
+            assert_eq!(
+                list.delegate().favorite_state(&entry.id),
+                Some((FavoriteTarget::Artist("mid".into()), false))
+            );
+            assert_eq!(
+                list.delegate().favorite_state(&album.id),
+                Some((FavoriteTarget::Album("mid".into()), true))
+            );
+        });
+        browser.update(cx, |browser, cx| {
+            browser.apply_playlist_favorite(7, entry, true, cx)
+        });
+        list.read_with(cx, |list, _| {
+            let selected = list.selected_index().unwrap();
+            assert_eq!(selected, IndexPath::new(2));
+            assert_eq!(list.delegate().playlist_index(selected), Some(2));
+            assert!(list.delegate().preferences.recently_played.is_empty());
+        });
     }
 
     #[gpui::test]
@@ -943,7 +1273,6 @@ mod tests {
         use lyrune_api::{Chart, ChartGroup};
 
         use crate::app::navigation::{PlaylistCachePolicy, lock_resource};
-        use crate::app::playback::PlaybackEvent;
 
         cx.update(gpui_component::init);
         let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {

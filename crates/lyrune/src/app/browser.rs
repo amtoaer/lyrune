@@ -876,6 +876,50 @@ mod tests {
     }
 
     #[gpui::test]
+    fn test_library_sort_before_directory_loads(cx: &mut TestAppContext) {
+        use lyrune_api::{CredentialSession, UserPlaylistId};
+
+        use crate::settings::{LibraryPreferences, LibrarySort};
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
+            browser: new_browser(window, cx),
+            reveal: 0.,
+            hidden: false,
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let credential = serde_json::from_value(serde_json::json!({
+            "music_id": 7, "music_key": "", "refresh_token": "", "refresh_key": "", "login_type": 2
+        }))
+        .unwrap();
+        let id = UserPlaylistId::Favorite { diss_id: 42 };
+        let mut saved = LibraryPreferences {
+            pinned: vec![id.clone(), UserPlaylistId::Liked],
+            recently_played: vec![id],
+            ..LibraryPreferences::default()
+        };
+        let preferences = browser.read_with(cx, |browser, _| browser.preferences.clone());
+        preferences.update(cx, |prefs, _| {
+            prefs.settings.library_preferences.insert(7, saved.clone());
+        });
+        browser.update(cx, |browser, cx| {
+            browser.account.update(cx, |account, _| {
+                account.credential = Some(CredentialSession::new(credential));
+            });
+            browser.load_library(false, cx);
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("sidebar-playlist-0").is_none());
+        let sort = cx.debug_bounds("library-sort").unwrap();
+        cx.simulate_click(sort.center(), gpui::Modifiers::none());
+        cx.simulate_keystrokes("down down enter");
+        saved.sort = LibrarySort::Name;
+        preferences.read_with(cx, |prefs, _| {
+            assert_eq!(prefs.settings.library_preferences[&7], saved);
+        });
+    }
+
+    #[gpui::test]
     fn test_library_controls(cx: &mut TestAppContext) {
         use gpui::{Modifiers, MouseButton, size};
         use gpui_component::{IndexPath, list::ListDelegate};

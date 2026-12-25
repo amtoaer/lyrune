@@ -98,6 +98,17 @@ impl BrowserView {
         let Some(account_id) = credential.snapshot().map(|credential| credential.music_id) else {
             return;
         };
+        self.playlist_list.update(cx, |list, cx| {
+            list.delegate_mut().preferences = self
+                .preferences
+                .read(cx)
+                .settings
+                .library_preferences
+                .get(&account_id)
+                .cloned()
+                .unwrap_or_default();
+        });
+        App::notify(cx, self.sidebar_view.entity_id());
         if !force_refresh
             && let Some((profile, playlists)) = self.library_cache.fresh_directory(
                 account_id,
@@ -197,19 +208,9 @@ impl BrowserView {
                 .update(cx, |playback, cx| playback.clear_persisted_playback(cx));
         }
         self.playlist_list.update(cx, |list, cx| {
-            let delegate = list.delegate_mut();
-            delegate.preferences = self
-                .preferences
-                .read(cx)
-                .settings
-                .library_preferences
-                .get(&account_id)
-                .cloned()
-                .unwrap_or_default();
-            delegate.set_playlists(playlists);
+            list.delegate_mut().set_playlists(playlists);
             cx.notify();
         });
-        App::notify(cx, self.sidebar_view.entity_id());
         self.load_albums_and_artists(cx);
         if count > 0 && self.main_content == MainContent::Playlist {
             self.select_playlist_with_refresh(

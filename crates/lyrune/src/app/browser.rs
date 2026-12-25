@@ -1017,7 +1017,7 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let input = cx.debug_bounds("library-search-input").unwrap();
         assert_eq!(cx.debug_bounds("library-sort"), Some(sort));
-        assert!(sort.left() - input.right() >= px(16.));
+        assert!(sort.left() - input.right() >= px(20.));
         cx.simulate_click(input.center(), Modifiers::none());
         cx.simulate_input("sWift");
         list.read_with(cx, |list, cx| {
@@ -1044,7 +1044,18 @@ mod tests {
         });
         click("library-search", cx);
         cx.simulate_input("jpop");
+        click("library-sort", cx);
+        cx.simulate_keystrokes("down enter");
         click("sidebar-playlist-1", cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("library-search-input").is_some());
+        list.read_with(cx, |list, cx| {
+            assert_eq!(list.delegate().items_count(0, cx), 1);
+            assert_eq!(list.selected_index(), Some(IndexPath::new(0)));
+        });
+        click("library-search-input", cx);
+        cx.simulate_keystrokes("ctrl-a backspace");
+        click("library-title", cx);
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("library-search-input").is_none());
         list.read_with(cx, |list, cx| {

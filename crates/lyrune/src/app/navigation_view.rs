@@ -364,7 +364,6 @@ pub(super) struct SidebarView {
     playlist_list: Entity<ListState<PlaylistListDelegate>>,
     search_input: Entity<InputState>,
     search_open: bool,
-    filter_bounds: Vec<Bounds<Pixels>>,
     window_drag_pressed: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -405,7 +404,6 @@ impl SidebarView {
             playlist_list,
             search_input,
             search_open: false,
-            filter_bounds: Vec::new(),
             window_drag_pressed: false,
             _subscriptions: subscriptions,
         }
@@ -482,11 +480,6 @@ impl SidebarView {
                     .self_center()
                     .min_w(px(if narrow { 180. } else { 204. }))
             })
-            .when(self.search_open, |row| {
-                row.on_children_prepainted(cx.processor(|this, bounds, _, _| {
-                    this.filter_bounds = bounds;
-                }))
-            })
             .when(filter != All, |row| {
                 row.child(
                     Button::new("library-clear")
@@ -532,6 +525,7 @@ impl SidebarView {
 
     fn library_controls(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let inset = sidebar_inset(window);
         let library = self.playlist_list.read(cx).delegate();
         let sort = library.preferences.sort;
         let view = cx.entity();
@@ -544,22 +538,15 @@ impl SidebarView {
             .w_full()
             .items_center()
             .justify_between()
-            .gap_4()
+            .gap(inset)
             .when_else(
                 self.search_open,
                 |row| {
                     let dismiss = || {
-                        cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                            if event.button == MouseButton::Left
-                                && this.search_input.read(cx).text().len() > 0
-                                && this
-                                    .filter_bounds
-                                    .iter()
-                                    .any(|bounds| bounds.contains(&event.position))
-                            {
-                                return;
+                        cx.listener(|this, _: &MouseUpEvent, window, cx| {
+                            if this.search_input.read(cx).text().len() == 0 {
+                                cx.defer_in(window, Self::close_search);
                             }
-                            cx.defer_in(window, Self::close_search);
                         })
                     };
                     row.child(
@@ -651,7 +638,7 @@ impl SidebarView {
         v_flex()
             .w_full()
             .flex_shrink_0()
-            .px(sidebar_inset(window) - px(4.))
+            .px(inset - px(4.))
             .gap_2()
             .pb_1()
             .child(

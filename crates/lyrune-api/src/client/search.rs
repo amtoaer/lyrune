@@ -100,7 +100,7 @@ impl ProtocolClient {
             .search_data(credential, query, 1, offset, limit)
             .await?;
         parse_search_page(&data, "singer", offset, parse_search_artist)
-            .context("QQ 音乐歌手搜索结果格式发生了变化")
+            .context("QQ 音乐艺人搜索结果格式发生了变化")
     }
 
     pub async fn search_albums(
@@ -153,9 +153,9 @@ impl ProtocolClient {
                 Platform::Desktop,
             )
             .await
-            .with_context(|| format!("无法加载歌手“{}”的专辑", artist.name))?;
+            .with_context(|| format!("无法加载艺人“{}”的专辑", artist.name))?;
         parse_artist_album_page(&data, artist, offset, limit)
-            .context("QQ 音乐歌手专辑列表格式发生了变化")
+            .context("QQ 音乐艺人专辑列表格式发生了变化")
     }
 
     async fn search_data(
@@ -249,10 +249,10 @@ fn parse_search_page<T>(
 fn parse_search_artist(value: &Value) -> Result<SearchArtist> {
     let mid = string_field(value, &["singerMID", "singerMid", "mid"])
         .filter(|mid| !mid.trim().is_empty())
-        .context("歌手缺少 mid")?;
+        .context("艺人缺少 mid")?;
     let name = string_field(value, &["singerName", "name"])
         .filter(|name| !name.trim().is_empty())
-        .context("歌手缺少名称")?;
+        .context("艺人缺少名称")?;
     let cover_url = string_field(value, &["singerPic", "picUrl", "pic"])
         .filter(|url| !url.trim().is_empty())
         .map(force_https)
@@ -264,7 +264,7 @@ fn parse_search_artist(value: &Value) -> Result<SearchArtist> {
     })
 }
 
-fn parse_search_album(value: &Value) -> Result<SearchAlbum> {
+pub(super) fn parse_search_album(value: &Value) -> Result<SearchAlbum> {
     let mid = string_field(value, &["albumMID", "albumMid", "mid"])
         .filter(|mid| !mid.trim().is_empty())
         .context("专辑缺少 mid")?;
@@ -291,7 +291,7 @@ fn parse_artist_album_page(
     limit: u64,
 ) -> Result<SearchPage<SearchAlbum>> {
     let albums = find_array_recursively(data, &["albumList", "album_list"])
-        .context("歌手专辑列表缺少 albumList")?;
+        .context("艺人专辑列表缺少 albumList")?;
     let items = albums
         .iter()
         .take(limit as usize)

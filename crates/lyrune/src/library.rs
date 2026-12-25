@@ -1,27 +1,29 @@
-use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Image, ImageFormat, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _,
-    Styled as _, TextAlign, Window, div, img, linear_color_stop, linear_gradient,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, EventEmitter, Font, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TextAlign, Window, div,
+    img, linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
     ActiveTheme as _, IndexPath, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     list::{ListDelegate, ListItem, ListState},
+    menu::{ContextMenuExt as _, PopupMenuItem},
     scroll::Scrollbar,
     spinner::Spinner,
     table::{Column, TableDelegate, TableState},
     v_flex,
 };
+use hashbrown::HashMap;
 use lyrune_api::{SearchAlbum, SearchArtist, Track, UserPlaylist, UserPlaylistId};
 use tokio::sync::mpsc;
 
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon_hsla};
+use crate::settings::{LibraryPreferences, LibrarySort};
 
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)]
@@ -410,62 +412,335 @@ pub fn sidebar_inset(window: &Window) -> Pixels {
     }
 }
 
-struct PlaylistSection {
-    title: &'static str,
-    rows: Range<usize>,
+#[derive(Clone)]
+pub enum PinAction {
+    Toggle(UserPlaylistId),
+    Move {
+        source: UserPlaylistId,
+        target: UserPlaylistId,
+    },
+}
+
+impl EventEmitter<PinAction> for ListState<PlaylistListDelegate> {}
+
+struct DraggedPin {
+    id: UserPlaylistId,
+    row: usize,
+}
+
+struct PinPreview {
+    title: SharedString,
+    font: Font,
+    offset: Point<Pixels>,
+}
+
+impl Render for PinPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .pl(self.offset.x + px(12.))
+            .pt(self.offset.y + px(8.))
+            .child(
+                h_flex()
+                    .max_w(px(220.))
+                    .px_3()
+                    .py_1p5()
+                    .gap_2()
+                    .rounded(theme.radius)
+                    .shadow_md()
+                    .border_1()
+                    .border_color(theme.primary.opacity(0.25))
+                    .bg(theme.popover.blend(theme.primary.opacity(0.08)))
+                    .font(self.font.clone())
+                    .text_sm()
+                    .text_color(theme.popover_foreground)
+                    .child(media_icon_hsla(MediaIcon::Pin, theme.primary, px(15.)))
+                    .child(div().min_w_0().truncate().child(self.title.clone())),
+            )
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum FavoriteTarget {
+    Playlist(u64),
+    Album(String),
+    Artist(String),
+}
+
+impl FavoriteTarget {
+    pub fn action(&self, add: bool) -> &'static str {
+        match (self, add) {
+            (Self::Artist(_), true) => "关注",
+            (Self::Artist(_), false) => "取消关注",
+            (Self::Album(_), true) => "收藏专辑",
+            (Self::Playlist(_), true) => "收藏歌单",
+            (_, false) => "取消收藏",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibraryFilter {
+    All,
+    Playlists,
+    Created,
+    Favorites,
+    Albums,
+    Artists,
 }
 
 pub struct PlaylistListDelegate {
     playlists: Vec<UserPlaylist>,
-    sections: Vec<PlaylistSection>,
+    visible: Vec<usize>,
+    recent_order: Vec<UserPlaylistId>,
+    query: String,
+    pub filter: LibraryFilter,
+    pub preferences: LibraryPreferences,
     selected_index: Option<IndexPath>,
+    albums_loaded: bool,
+    artists_loaded: bool,
 }
 
 impl PlaylistListDelegate {
     pub fn new() -> Self {
         Self {
             playlists: Vec::new(),
-            sections: Vec::new(),
+            visible: Vec::new(),
+            recent_order: Vec::new(),
+            query: String::new(),
+            filter: LibraryFilter::All,
+            preferences: LibraryPreferences::default(),
             selected_index: None,
+            albums_loaded: false,
+            artists_loaded: false,
         }
     }
 
     pub fn set_playlists(&mut self, playlists: Vec<UserPlaylist>) {
-        self.sections.clear();
-        for (row, playlist) in playlists.iter().enumerate() {
-            let title = playlist_section(playlist);
-            if let Some(section) = self.sections.last_mut()
-                && section.title == title
-            {
-                section.rows.end += 1;
-            } else {
-                self.sections.push(PlaylistSection {
-                    title,
-                    rows: row..row + 1,
-                });
-            }
-        }
         self.playlists = playlists;
         self.selected_index = None;
+        self.albums_loaded = false;
+        self.artists_loaded = false;
+        self.apply_sort(self.preferences.sort);
+    }
+
+    pub fn apply_sort(&mut self, sort: LibrarySort) {
+        self.preferences.sort = sort;
+        match sort {
+            LibrarySort::Recent => self
+                .recent_order
+                .clone_from(&self.preferences.recently_played),
+            LibrarySort::Name => self.recent_order.clear(),
+        }
+        self.rebuild_visible();
+    }
+
+    pub fn set_favorite_albums(&mut self, albums: Vec<UserPlaylist>) {
+        self.playlists.extend(albums);
+        self.albums_loaded = true;
+        self.rebuild_visible();
+    }
+
+    pub fn set_followed_artists(&mut self, artists: Vec<SearchArtist>) {
+        self.playlists
+            .extend(artists.into_iter().map(SearchArtist::into_playlist));
+        self.artists_loaded = true;
+        self.rebuild_visible();
+    }
+
+    pub fn set_filter(&mut self, filter: LibraryFilter) {
+        self.filter = filter;
+        self.rebuild_visible();
+    }
+
+    pub fn set_query(&mut self, query: &str) {
+        self.query = query.trim().to_lowercase();
+        self.rebuild_visible();
+    }
+
+    pub fn apply_pin(&mut self, action: &PinAction) {
+        let pinned = &mut self.preferences.pinned;
+        match action {
+            PinAction::Toggle(id) => {
+                if let Some(index) = pinned.iter().position(|item| item == id) {
+                    pinned.remove(index);
+                } else if self.playlists.iter().any(|item| item.id == *id) {
+                    pinned.push(id.clone());
+                }
+            }
+            PinAction::Move { source, target } => {
+                let (Some(from), Some(to)) = (
+                    pinned.iter().position(|item| item == source),
+                    pinned.iter().position(|item| item == target),
+                ) else {
+                    return;
+                };
+                let item = pinned.remove(from);
+                pinned.insert(to, item);
+            }
+        }
+        self.rebuild_visible();
+    }
+
+    pub fn record_play(&mut self, id: &UserPlaylistId) -> bool {
+        let Some(index) = self.library_index(id) else {
+            return false;
+        };
+        let id = &self.playlists[index].id;
+        if self.preferences.recently_played.first() == Some(id) {
+            return false;
+        }
+        self.preferences.recently_played.retain(|item| item != id);
+        self.preferences.recently_played.insert(0, id.clone());
+        true
+    }
+
+    fn rebuild_visible(&mut self) {
+        let preferences = &self.preferences;
+        let playlists = &self.playlists;
+        let query = &self.query;
+        self.visible.clear();
+        self.visible
+            .extend(playlists.iter().enumerate().filter_map(|(index, item)| {
+                let matches = match self.filter {
+                    LibraryFilter::All => true,
+                    LibraryFilter::Playlists => matches!(
+                        item.id,
+                        UserPlaylistId::Liked
+                            | UserPlaylistId::Created { .. }
+                            | UserPlaylistId::Favorite { .. }
+                    ),
+                    LibraryFilter::Created => matches!(item.id, UserPlaylistId::Created { .. }),
+                    LibraryFilter::Favorites => matches!(item.id, UserPlaylistId::Favorite { .. }),
+                    LibraryFilter::Albums => matches!(item.id, UserPlaylistId::Album { .. }),
+                    LibraryFilter::Artists => matches!(item.id, UserPlaylistId::Artist { .. }),
+                };
+                (matches
+                    && (query.is_empty()
+                        || item.title.to_lowercase().contains(query)
+                        || item.owner.to_lowercase().contains(query)))
+                .then_some(index)
+            }));
+        let mut order = HashMap::new();
+        for (rank, id) in preferences
+            .pinned
+            .iter()
+            .chain(&self.recent_order)
+            .enumerate()
+        {
+            order.entry(id).or_insert(rank);
+        }
+        self.visible.sort_by_cached_key(|&index| {
+            let item = &playlists[index];
+            let rank = order.get(&item.id).copied();
+            let name = (rank.is_none() && preferences.sort == LibrarySort::Name)
+                .then(|| item.title.to_lowercase());
+            (rank.unwrap_or(usize::MAX), name)
+        });
     }
 
     pub fn playlist_index(&self, path: IndexPath) -> Option<usize> {
-        self.sections.get(path.section)?.rows.clone().nth(path.row)
+        self.visible.get(path.row).copied()
     }
 
     pub fn index_path(&self, index: usize) -> Option<IndexPath> {
-        self.sections.iter().enumerate().find_map(|(i, section)| {
-            section
-                .rows
-                .contains(&index)
-                .then(|| IndexPath::new(index - section.rows.start).section(i))
-        })
+        self.visible
+            .iter()
+            .position(|&i| i == index)
+            .map(IndexPath::new)
     }
 
-    pub fn update_playlist(&mut self, index: usize, playlist: UserPlaylist) {
-        if let Some(current) = self.playlists.get_mut(index) {
-            *current = playlist;
+    pub fn library_index(&self, id: &UserPlaylistId) -> Option<usize> {
+        if let UserPlaylistId::Recommended { diss_id } = id {
+            return self.position(&UserPlaylistId::Favorite { diss_id: *diss_id });
         }
+        self.position(id)
+    }
+
+    pub fn position(&self, id: &UserPlaylistId) -> Option<usize> {
+        self.playlists
+            .iter()
+            .position(|playlist| playlist.id == *id)
+    }
+
+    pub fn favorite_state(&self, id: &UserPlaylistId) -> Option<(FavoriteTarget, bool)> {
+        if let UserPlaylistId::Artist { mid } = id {
+            return self.artists_loaded.then(|| {
+                (
+                    FavoriteTarget::Artist(mid.clone()),
+                    self.position(id).is_some(),
+                )
+            });
+        }
+        if let UserPlaylistId::Album { mid } = id {
+            return self.albums_loaded.then(|| {
+                (
+                    FavoriteTarget::Album(mid.clone()),
+                    self.position(id).is_some(),
+                )
+            });
+        }
+        let (UserPlaylistId::Recommended { diss_id } | UserPlaylistId::Favorite { diss_id }) = *id
+        else {
+            return None;
+        };
+        if self.playlists.is_empty() || diss_id == 0 {
+            return None;
+        }
+        for playlist in &self.playlists {
+            match playlist.id {
+                UserPlaylistId::Created { tid, .. } if tid == diss_id => return None,
+                UserPlaylistId::Favorite { diss_id: id } if id == diss_id => {
+                    return Some((FavoriteTarget::Playlist(diss_id), true));
+                }
+                _ => {}
+            }
+        }
+        Some((FavoriteTarget::Playlist(diss_id), false))
+    }
+
+    pub fn set_playlist_favorite(&mut self, mut playlist: UserPlaylist, favorite: bool) {
+        if let UserPlaylistId::Recommended { diss_id } = playlist.id {
+            playlist.id = UserPlaylistId::Favorite { diss_id };
+        }
+        self.playlists.retain(|item| item.id != playlist.id);
+        if favorite {
+            let index = match playlist.id {
+                UserPlaylistId::Favorite { .. } => self.playlists.partition_point(|item| {
+                    !matches!(
+                        item.id,
+                        UserPlaylistId::Album { .. } | UserPlaylistId::Artist { .. }
+                    )
+                }),
+                UserPlaylistId::Album { .. } => self
+                    .playlists
+                    .partition_point(|item| !matches!(item.id, UserPlaylistId::Artist { .. })),
+                _ => self.playlists.len(),
+            };
+            self.playlists.insert(index, playlist);
+        } else {
+            self.preferences.pinned.retain(|id| *id != playlist.id);
+            self.recent_order.retain(|id| *id != playlist.id);
+            self.preferences
+                .recently_played
+                .retain(|id| *id != playlist.id);
+        }
+        self.rebuild_visible();
+    }
+
+    pub fn update_playlist(&mut self, index: usize, playlist: UserPlaylist) -> bool {
+        let Some(current) = self.playlists.get_mut(index) else {
+            return false;
+        };
+        let reorder = (current.title != playlist.title
+            && self.preferences.sort == LibrarySort::Name)
+            || (!self.query.is_empty()
+                && (current.title != playlist.title || current.owner != playlist.owner));
+        *current = playlist;
+        if reorder {
+            self.rebuild_visible();
+        }
+        reorder
     }
 
     pub fn update_liked_track_count(&mut self, liked: bool) {
@@ -491,41 +766,40 @@ impl PlaylistListDelegate {
     }
 
     pub fn clear(&mut self) {
-        self.playlists.clear();
-        self.sections.clear();
-        self.selected_index = None;
+        *self = Self::new();
     }
 }
 
 impl ListDelegate for PlaylistListDelegate {
     type Item = ListItem;
 
-    fn sections_count(&self, _: &App) -> usize {
-        self.sections.len()
+    fn items_count(&self, _: usize, _: &App) -> usize {
+        self.visible.len()
     }
 
-    fn items_count(&self, section: usize, _: &App) -> usize {
-        self.sections.get(section).map_or(0, |s| s.rows.len())
-    }
-
-    fn render_section_header(
+    fn render_empty(
         &mut self,
-        section: usize,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<ListState<Self>>,
-    ) -> Option<impl IntoElement> {
-        let title = self.sections.get(section)?.title;
-        Some(
-            h_flex()
-                .w_full()
-                .h(px(36.))
-                .pt(px(12.))
-                .pl(sidebar_inset(window) - SIDEBAR_LIST_MARGIN)
-                .font_medium()
-                .text_size(px(12.5))
-                .text_color(cx.theme().secondary_foreground.opacity(0.9))
-                .child(title),
-        )
+    ) -> impl IntoElement {
+        let message = if !self.query.is_empty() {
+            "未找到匹配的内容"
+        } else {
+            match self.filter {
+                LibraryFilter::Albums if self.albums_loaded => "还没有收藏的专辑",
+                LibraryFilter::Artists if self.artists_loaded => "还没有关注的艺人",
+                LibraryFilter::Created => "还没有创建的歌单",
+                LibraryFilter::Favorites => "还没有收藏的歌单",
+                _ => "暂无内容",
+            }
+        };
+        div()
+            .w_full()
+            .pt_6()
+            .text_center()
+            .text_sm()
+            .text_color(cx.theme().secondary_foreground)
+            .child(message)
     }
 
     fn set_selected_index(
@@ -547,14 +821,39 @@ impl ListDelegate for PlaylistListDelegate {
         let row = self.playlist_index(index)?;
         let playlist = self.playlists.get(row)?;
         let selected = self.selected_index == Some(index);
-        let subtitle = if matches!(playlist.id, UserPlaylistId::Favorite { .. })
-            && !playlist.owner.is_empty()
-        {
-            playlist.owner.clone()
-        } else {
-            format!("{} 首", playlist.track_count)
+        let artist = matches!(playlist.id, UserPlaylistId::Artist { .. });
+        let id = playlist.id.clone();
+        let pinned = self.preferences.pinned.contains(&id);
+        let draggable = pinned
+            && self.visible.get(1).is_some_and(|&second| {
+                self.preferences.pinned.contains(&self.playlists[second].id)
+            });
+        let title = SharedString::from(playlist.title.clone());
+        let list = cx.entity();
+        let mixed = self.filter == LibraryFilter::All;
+        let subtitle = match playlist.id {
+            UserPlaylistId::Artist { .. } => "艺人".to_owned(),
+            UserPlaylistId::Created { .. } if mixed => "歌单 · 我创建的".to_owned(),
+            UserPlaylistId::Created { .. } => format!("我创建的 · {} 首", playlist.track_count),
+            UserPlaylistId::Liked if mixed => format!("歌单 · {} 首", playlist.track_count),
+            UserPlaylistId::Liked => format!("{} 首", playlist.track_count),
+            _ => {
+                let kind = if matches!(playlist.id, UserPlaylistId::Album { .. }) {
+                    "专辑"
+                } else {
+                    "歌单"
+                };
+                if playlist.owner.is_empty() {
+                    kind.to_owned()
+                } else if mixed {
+                    format!("{kind} · {}", playlist.owner)
+                } else {
+                    playlist.owner.clone()
+                }
+            }
         };
-        let cover = playlist_cover(playlist, px(44.), px(9.), window.scale_factor(), cx);
+        let radius = if artist { px(22.) } else { px(9.) };
+        let cover = playlist_cover(playlist, px(44.), radius, window.scale_factor(), cx);
         let narrow = window.viewport_size().width < px(900.);
         let theme = cx.theme();
 
@@ -569,7 +868,7 @@ impl ListDelegate for PlaylistListDelegate {
                         .h(px(60.))
                         .min_w_0()
                         .pl(sidebar_inset(window) - SIDEBAR_LIST_MARGIN)
-                        .pr(if narrow { px(5.) } else { px(10.) })
+                        .pr(Scrollbar::width())
                         .rounded(px(9.))
                         .when(selected, |item| {
                             item.bg(theme.sidebar.blend(theme.primary.opacity(0.16)))
@@ -584,20 +883,21 @@ impl ListDelegate for PlaylistListDelegate {
                                 .min_w_0()
                                 .flex_1()
                                 .gap_0p5()
+                                .child(div().w_full().truncate().font_medium().child(title.clone()))
                                 .child(
-                                    div()
+                                    h_flex()
                                         .w_full()
-                                        .truncate()
-                                        .font_medium()
-                                        .child(playlist.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .truncate()
+                                        .gap_1()
                                         .text_xs()
                                         .text_color(theme.secondary_foreground)
-                                        .child(subtitle),
+                                        .when(pinned, |row| {
+                                            row.child(media_icon_hsla(
+                                                MediaIcon::Pin,
+                                                theme.primary,
+                                                px(13.),
+                                            ))
+                                        })
+                                        .child(div().flex_1().min_w_0().truncate().child(subtitle)),
                                 ),
                         )
                         .child(
@@ -606,8 +906,59 @@ impl ListDelegate for PlaylistListDelegate {
                                 .w(px(3.))
                                 .h(px(24.))
                                 .rounded_full()
-                                .when(selected, |bar| bar.bg(theme.primary)),
-                        ),
+                                .when(selected, |bar| {
+                                    bar.debug_selector(|| "sidebar-selection".into())
+                                        .bg(theme.primary)
+                                }),
+                        )
+                        .id(("library-item", row))
+                        .when(draggable, |item| {
+                            let target = id.clone();
+                            let font = window.text_style().font();
+                            let indicator = div().absolute().inset_0().border_color(theme.primary);
+                            item.cursor_default()
+                                .child(indicator.drag_over::<DraggedPin>(
+                                    move |style, drag, _, _| {
+                                        if drag.row < index.row {
+                                            style.border_b_2()
+                                        } else if drag.row > index.row {
+                                            style.border_t_2()
+                                        } else {
+                                            style
+                                        }
+                                    },
+                                ))
+                                .on_drag(
+                                    DraggedPin {
+                                        id: id.clone(),
+                                        row: index.row,
+                                    },
+                                    move |_, offset, _, cx| {
+                                        cx.new(|_| PinPreview {
+                                            title: title.clone(),
+                                            font: font.clone(),
+                                            offset,
+                                        })
+                                    },
+                                )
+                                .on_drop(cx.listener(move |_, drag: &DraggedPin, _, cx| {
+                                    if drag.id != target {
+                                        cx.emit(PinAction::Move {
+                                            source: drag.id.clone(),
+                                            target: target.clone(),
+                                        });
+                                    }
+                                }))
+                        })
+                        .context_menu(move |menu, window, _| {
+                            let id = id.clone();
+                            menu.item(
+                                PopupMenuItem::new(if pinned { "取消置顶" } else { "置顶" })
+                                    .on_click(window.listener_for(&list, move |_, _, _, cx| {
+                                        cx.emit(PinAction::Toggle(id.clone()))
+                                    })),
+                            )
+                        }),
                 ),
         )
     }
@@ -694,7 +1045,11 @@ pub fn playlist_cover(
         .items_center()
         .justify_center()
         .child(media_icon_hsla(
-            MediaIcon::Folder,
+            if matches!(playlist.id, UserPlaylistId::Artist { .. }) {
+                MediaIcon::Artist
+            } else {
+                MediaIcon::Folder
+            },
             cx.theme().secondary_foreground,
             size * 0.38,
         ))
@@ -1196,21 +1551,112 @@ fn track_columns(available_width: Pixels) -> Vec<Column> {
     columns
 }
 
-fn playlist_section(playlist: &UserPlaylist) -> &'static str {
-    match playlist.id {
-        UserPlaylistId::Liked => "我喜欢",
-        UserPlaylistId::Daily => "每日推荐",
-        UserPlaylistId::Created { .. } => "创建的歌单",
-        UserPlaylistId::Favorite { .. } => "收藏的歌单",
-        UserPlaylistId::Recommended { .. } => "推荐歌单",
-        UserPlaylistId::Artist { .. } => "歌手",
-        UserPlaylistId::Album { .. } => "专辑",
-        UserPlaylistId::Chart { .. } => "排行榜",
-        UserPlaylistId::Search { .. } => "搜索结果",
-        UserPlaylistId::Recommendation { .. } => "个性化推荐",
-    }
-}
-
 pub fn format_duration(seconds: u64) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_library_order_and_search() {
+        let mut list = PlaylistListDelegate::new();
+        let playlist = UserPlaylist {
+            id: UserPlaylistId::Favorite { diss_id: 21 },
+            title: "Zebra".into(),
+            owner: "Creator".into(),
+            ..UserPlaylist::liked()
+        };
+        let album = UserPlaylist {
+            id: UserPlaylistId::Album { mid: "21".into() },
+            title: "apple".into(),
+            ..UserPlaylist::liked()
+        };
+        let artist = SearchArtist {
+            mid: "21".into(),
+            name: "Blue".into(),
+            cover_url: None,
+        };
+        let artist_id = UserPlaylistId::Artist {
+            mid: artist.mid.clone(),
+        };
+        list.set_playlists(vec![UserPlaylist::liked(), playlist.clone()]);
+        list.set_favorite_albums(vec![album.clone()]);
+        list.set_followed_artists(vec![artist.clone()]);
+        list.record_play(&artist_id);
+        list.record_play(&UserPlaylistId::Recommended { diss_id: 21 });
+        list.record_play(&album.id);
+        assert_eq!(list.visible, [0, 1, 2, 3]);
+        list.apply_pin(&PinAction::Toggle(artist_id.clone()));
+        assert_eq!(list.visible, [0, 3, 1, 2]);
+        list.apply_sort(LibrarySort::Name);
+        assert_eq!(list.visible, [0, 3, 2, 1]);
+        list.apply_pin(&PinAction::Toggle(artist_id.clone()));
+        assert_eq!(list.visible, [0, 2, 3, 1]);
+        list.set_query("  CREATOR ");
+        assert_eq!(list.visible, [1]);
+        assert_eq!(
+            list.favorite_state(&album.id),
+            Some((FavoriteTarget::Album("21".into()), true))
+        );
+        list.set_query("blue");
+        assert_eq!(list.visible, [3]);
+        list.apply_sort(LibrarySort::Recent);
+        list.set_query("");
+        assert_eq!(list.visible, [0, 2, 1, 3]);
+        list.record_play(&artist_id);
+        list.set_query("");
+        assert_eq!(list.visible, [0, 2, 1, 3]);
+        list.set_filter(LibraryFilter::Albums);
+        list.set_playlists(vec![UserPlaylist::liked(), playlist.clone()]);
+        list.set_favorite_albums(vec![album.clone()]);
+        assert_eq!(list.visible, [2]);
+        let mut restored = PlaylistListDelegate::new();
+        restored.preferences = list.preferences.clone();
+        restored.set_playlists(vec![UserPlaylist::liked(), playlist]);
+        restored.set_favorite_albums(vec![album.clone()]);
+        restored.set_followed_artists(vec![artist]);
+        assert_eq!(restored.visible, [0, 3, 2, 1]);
+        list.apply_pin(&PinAction::Toggle(album.id.clone()));
+        list.set_playlist_favorite(album.clone(), false);
+        assert!(!list.preferences.pinned.contains(&album.id));
+        assert!(!list.preferences.recently_played.contains(&album.id));
+    }
+
+    #[test]
+    fn test_album_favorites_in_sidebar() {
+        let mut list = PlaylistListDelegate::new();
+        list.set_playlists(vec![UserPlaylist::liked()]);
+        let album = UserPlaylist {
+            id: UserPlaylistId::Album { mid: "21".into() },
+            ..UserPlaylist::liked()
+        };
+        let playlist = UserPlaylist {
+            id: UserPlaylistId::Recommended { diss_id: 21 },
+            ..UserPlaylist::liked()
+        };
+        assert_eq!(list.favorite_state(&album.id), None);
+        list.set_favorite_albums(vec![album.clone()]);
+        assert_eq!(
+            list.favorite_state(&album.id),
+            Some((FavoriteTarget::Album("21".into()), true))
+        );
+        assert_eq!(
+            list.favorite_state(&playlist.id),
+            Some((FavoriteTarget::Playlist(21), false))
+        );
+
+        list.set_playlist_favorite(playlist, true);
+        assert_eq!(list.index_path(2), Some(IndexPath::new(2)));
+        assert_eq!(list.playlist(2).unwrap().id, album.id);
+        list.set_playlist_favorite(album.clone(), false);
+        assert_eq!(
+            list.favorite_state(&album.id),
+            Some((FavoriteTarget::Album("21".into()), false))
+        );
+        assert!(list.playlist(2).is_none());
+        list.set_playlist_favorite(album.clone(), true);
+        assert_eq!(list.playlist(2).unwrap().id, album.id);
+    }
 }

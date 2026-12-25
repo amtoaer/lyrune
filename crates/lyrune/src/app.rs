@@ -557,6 +557,7 @@ impl LyruneView {
                 .player_controls
                 .update(cx, |view, cx| view.reset_volume(*volume, cx)),
             PlaybackEvent::Error(message) => self.notify_error(message.clone(), cx),
+            PlaybackEvent::PlaylistPlayed(_) => return,
             PlaybackEvent::PlayBrowsedTrack | PlaybackEvent::PlaylistLoaded(_) => {}
         }
         cx.notify();

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use gpui::{Context, Entity, EventEmitter};
-use lyrune_api::{CredentialSession, PlaylistPage, ProtocolClient, Quality, Track};
+use lyrune_api::{CredentialSession, PlaylistPage, ProtocolClient, Quality, Track, UserPlaylistId};
 use lyrune_audio::{
     AudioCache, AudioPlayer, PlaybackLoadEvent, PlaybackLocation, prepare_playback,
 };
@@ -94,6 +94,7 @@ pub(super) enum PlaybackEvent {
     #[cfg(target_os = "linux")]
     VolumeChanged(f32),
     PlaylistLoaded(SharedPlaylistResource),
+    PlaylistPlayed(UserPlaylistId),
     Error(String),
 }
 
@@ -191,6 +192,7 @@ impl Playback {
 
     pub(super) fn clear_session(&mut self, cx: &mut Context<Self>) {
         self.state.queue = None;
+        self.state.queue_play_pending = false;
         self.state.queue_version = self.state.queue_version.wrapping_add(1);
         self.state.recommendation_loading = false;
         self.state.waiting_for_recommendation = false;
@@ -221,6 +223,7 @@ pub(super) struct PlaybackState {
     pub(super) audio: Option<Arc<AudioPlayer>>,
     pub(super) queue: Option<PlaybackQueue>,
     pub(super) queue_generation: u64,
+    queue_play_pending: bool,
     // 队列歌曲或播放顺序变化时递增；播放队列面板据此按需同步，不在每次渲染时复制队列。
     pub(super) queue_version: u64,
     pub(super) snapshot_queue_version: Option<u64>,
@@ -250,6 +253,7 @@ impl PlaybackState {
             audio,
             queue: None,
             queue_generation: 0,
+            queue_play_pending: false,
             queue_version: 0,
             snapshot_queue_version: None,
             recommendation_loading: false,
@@ -267,6 +271,14 @@ impl PlaybackState {
             pending_restore: settings.current_playback.clone(),
             last_persisted_at: Instant::now(),
         }
+    }
+
+    pub(super) fn take_played_playlist(&mut self, elapsed: Duration) -> Option<UserPlaylistId> {
+        if elapsed.is_zero() || !std::mem::take(&mut self.queue_play_pending) {
+            return None;
+        }
+        let queue = self.queue.as_ref()?;
+        (!queue.modified).then(|| queue.playlist_id.clone())
     }
 
     fn take_recent_play(&mut self, elapsed: Duration) -> Option<(u64, CredentialSession)> {
@@ -301,6 +313,7 @@ impl PlaybackState {
         self.recommendation_loading = false;
         self.waiting_for_recommendation = false;
         self.queue = Some(queue);
+        self.queue_play_pending = true;
         self.queue_version = self.queue_version.wrapping_add(1);
         self.queue_generation
     }

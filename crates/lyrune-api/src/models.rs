@@ -156,7 +156,7 @@ impl SearchArtist {
             title: self.name,
             cover_url: self.cover_url,
             description: String::new(),
-            owner: "歌手".to_owned(),
+            owner: "艺人".to_owned(),
             owner_avatar_url: None,
             track_count: 0,
         }

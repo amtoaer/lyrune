@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     table::DataTable,
@@ -14,8 +14,8 @@ use gpui_component::{
     v_flex,
 };
 use lyrune_api::{
-    CredentialSession, PlaylistPage, ProtocolClient, Track, UserPlaylist, UserPlaylistId,
-    UserProfile,
+    CredentialSession, PlaylistPage, ProtocolClient, SearchArtist, Track, UserPlaylist,
+    UserPlaylistId, UserProfile,
 };
 use lyrune_audio::AudioPlayer;
 
@@ -25,12 +25,13 @@ use super::navigation::{
     SharedPlaylistResource, lock_resource, resolved_playlist_scroll_row, share_items,
     update_liked_playlist_resource,
 };
+use super::navigation_view::LibraryAction;
 use super::{
     LIBRARY_CACHE_TTL, PAGE_SIZE, detail_page_header, page_horizontal_padding, unix_timestamp_secs,
 };
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
-use crate::library::playlist_cover;
+use crate::library::{FavoriteTarget, PinAction, playlist_cover};
 use crate::runtime::RUNTIME;
 use crate::settings::PersistedLibraryView;
 use crate::singleflight::SingleFlight;
@@ -97,6 +98,17 @@ impl BrowserView {
         let Some(account_id) = credential.snapshot().map(|credential| credential.music_id) else {
             return;
         };
+        self.playlist_list.update(cx, |list, cx| {
+            list.delegate_mut().preferences = self
+                .preferences
+                .read(cx)
+                .settings
+                .library_preferences
+                .get(&account_id)
+                .cloned()
+                .unwrap_or_default();
+        });
+        App::notify(cx, self.sidebar_view.entity_id());
         if !force_refresh
             && let Some((profile, playlists)) = self.library_cache.fresh_directory(
                 account_id,
@@ -199,6 +211,7 @@ impl BrowserView {
             list.delegate_mut().set_playlists(playlists);
             cx.notify();
         });
+        self.load_albums_and_artists(cx);
         if count > 0 && self.main_content == MainContent::Playlist {
             self.select_playlist_with_refresh(
                 viewed_index.unwrap_or(0),
@@ -217,13 +230,146 @@ impl BrowserView {
         }
     }
 
+    fn load_albums_and_artists(&self, cx: &mut Context<Self>) {
+        let Some(credential) = self.account.read(cx).credential.clone() else {
+            return;
+        };
+        let Some(client) = self.protocol_client.clone() else {
+            return;
+        };
+        let generation = self.library_generation;
+        let task = RUNTIME.spawn(async move {
+            let timeout = Duration::from_secs(30);
+            tokio::join!(
+                tokio::time::timeout(timeout, client.favorite_albums(&credential)),
+                tokio::time::timeout(timeout, client.followed_artists(&credential)),
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok((albums, artists)) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.library_generation != generation {
+                    return;
+                }
+                let albums = albums
+                    .context("收藏专辑请求等待超过 30 秒")
+                    .and_then(|result| result);
+                let artists = artists
+                    .context("关注艺人请求等待超过 30 秒")
+                    .and_then(|result| result);
+                if let Err(error) = &albums {
+                    this.notify_error(format!("加载收藏的专辑失败：{error:#}"), cx);
+                }
+                if let Err(error) = &artists {
+                    this.notify_error(format!("加载关注的艺人失败：{error:#}"), cx);
+                }
+                this.playlist_list.update(cx, |list, cx| {
+                    if let Ok(albums) = albums {
+                        list.delegate_mut().set_favorite_albums(albums);
+                    }
+                    if let Ok(artists) = artists {
+                        list.delegate_mut().set_followed_artists(artists);
+                    }
+                    cx.notify();
+                });
+                let _ = this
+                    .window_handle
+                    .update(cx, |_, window, cx| this.sync_playlist_selection(window, cx));
+                if matches!(
+                    this.current_library_id(),
+                    Some(UserPlaylistId::Artist { .. } | UserPlaylistId::Album { .. })
+                ) {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn handle_library_action(
+        &mut self,
+        action: &LibraryAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let LibraryAction::Select(index) = action {
+            self.select_playlist(*index, window, cx);
+            return;
+        }
+        if let LibraryAction::Sort(sort) = action
+            && self.playlist_list.read(cx).delegate().preferences.sort == *sort
+        {
+            return;
+        }
+        self.playlist_list.update(cx, |list, cx| {
+            let delegate = list.delegate_mut();
+            match action {
+                LibraryAction::Filter(filter) => delegate.set_filter(*filter),
+                LibraryAction::Sort(sort) => delegate.apply_sort(*sort),
+                LibraryAction::Pin(action) => delegate.apply_pin(action),
+                LibraryAction::Query(query) => delegate.set_query(query),
+                LibraryAction::Select(_) => unreachable!(),
+            }
+            if !matches!(action, LibraryAction::Pin(PinAction::Move { .. })) {
+                list.scroll_to_item(IndexPath::new(0), ScrollStrategy::Top, window, cx);
+            }
+        });
+        if matches!(action, LibraryAction::Sort(_) | LibraryAction::Pin(_)) {
+            self.save_library_preferences(cx);
+        }
+        if !matches!(action, LibraryAction::Query(_)) {
+            App::notify(cx, self.sidebar_view.entity_id());
+        }
+        self.sync_playlist_selection(window, cx);
+    }
+
+    fn save_library_preferences(&self, cx: &mut App) {
+        if let Some(account_id) = self.account.read(cx).id() {
+            self.preferences.update(cx, |preferences, cx| {
+                let settings = &self.playlist_list.read(cx).delegate().preferences;
+                preferences
+                    .settings
+                    .library_preferences
+                    .insert(account_id, settings.clone());
+                preferences.save();
+            });
+        }
+    }
+
+    pub(super) fn record_library_play(&self, id: &UserPlaylistId, cx: &mut App) {
+        if self
+            .playlist_list
+            .update(cx, |list, _| list.delegate_mut().record_play(id))
+        {
+            self.save_library_preferences(cx);
+        }
+    }
+
     pub(super) fn select_playlist(
         &mut self,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(UserPlaylist {
+            id: UserPlaylistId::Artist { mid },
+            title,
+            cover_url,
+            ..
+        }) = self.playlist_list.read(cx).delegate().playlist(index)
+        {
+            let artist = SearchArtist {
+                mid: mid.clone(),
+                name: title.clone(),
+                cover_url: cover_url.clone(),
+            };
+            self.open_search_artist(artist, window, cx);
+            return;
+        }
         self.select_playlist_with_refresh(index, false, true, Some(window), cx);
+        self.sync_playlist_selection(window, cx);
     }
 
     fn select_playlist_with_refresh(
@@ -249,19 +395,12 @@ impl BrowserView {
                 account_id,
                 playlist_id: playlist.id.clone(),
             };
-            if self
-                .preferences
-                .read(cx)
-                .settings
-                .last_library_view
-                .as_ref()
-                != Some(&view)
-            {
-                self.preferences.update(cx, |preferences, _| {
+            self.preferences.update(cx, |preferences, _| {
+                if preferences.settings.last_library_view.as_ref() != Some(&view) {
                     preferences.settings.last_library_view = Some(view);
-                });
-                self.preferences.read(cx).save();
-            }
+                    preferences.save();
+                }
+            });
         }
 
         let resource = self.page_resource_cache.playlist(
@@ -273,7 +412,6 @@ impl BrowserView {
         if record_navigation {
             let target = NavigationPage::Playlist {
                 playlist: playlist.clone(),
-                selected_index: Some(index),
                 scroll_position: PlaylistScrollPosition::top(),
                 resource: Some(resource.clone()),
             };
@@ -310,15 +448,11 @@ impl BrowserView {
         );
         let target = NavigationPage::Playlist {
             playlist: playlist.clone(),
-            selected_index: None,
             scroll_position: PlaylistScrollPosition::top(),
             resource: Some(resource.clone()),
         };
         let current = self.current_navigation_page(cx);
         self.record_navigation(current, &target, window, cx);
-        self.playlist_list.update(cx, |list, cx| {
-            list.set_selected_index(None, window, cx);
-        });
         self.open_playlist(
             playlist,
             None,
@@ -328,6 +462,7 @@ impl BrowserView {
             Some(resource),
             cx,
         );
+        self.sync_playlist_selection(window, cx);
     }
 
     pub(super) fn restore_pending_playlist_scroll(&mut self, cx: &mut Context<Self>) {
@@ -511,10 +646,16 @@ impl BrowserView {
                 if let Some((playlist, tracks, has_more)) = snapshot {
                     this.playlist.selected = Some(playlist.clone());
                     if let Some(index) = this.playlist.selected_index {
-                        this.playlist_list.update(cx, |list, cx| {
-                            list.delegate_mut().update_playlist(index, playlist.clone());
+                        let reordered = this.playlist_list.update(cx, |list, cx| {
+                            let reordered = list.delegate_mut().update_playlist(index, playlist);
                             cx.notify();
+                            reordered
                         });
+                        if reordered {
+                            let _ = this.window_handle.update(cx, |_, window, cx| {
+                                this.sync_playlist_selection(window, cx)
+                            });
+                        }
                     }
                     this.track_table.update(cx, |table, cx| {
                         if append {
@@ -568,6 +709,196 @@ impl BrowserView {
             {
                 cx.notify();
             }
+        });
+    }
+
+    fn current_library_id(&self) -> Option<UserPlaylistId> {
+        match self.main_content {
+            MainContent::Playlist => self.playlist.selected.as_ref().map(|item| item.id.clone()),
+            MainContent::Artist => {
+                self.artist
+                    .selected
+                    .as_ref()
+                    .map(|artist| UserPlaylistId::Artist {
+                        mid: artist.mid.clone(),
+                    })
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn sync_playlist_selection(&self, window: &mut Window, cx: &mut App) {
+        let id = self.current_library_id();
+        self.playlist_list.update(cx, |list, cx| {
+            let path = id
+                .as_ref()
+                .and_then(|id| list.delegate().library_index(id))
+                .and_then(|index| list.delegate().index_path(index));
+            list.set_selected_index(path, window, cx);
+        });
+    }
+
+    pub(super) fn favorite_button(
+        &self,
+        id: &UserPlaylistId,
+        cx: &mut Context<Self>,
+    ) -> Option<Button> {
+        let (target, favorite) = self.playlist_list.read(cx).delegate().favorite_state(id)?;
+        let theme = cx.theme();
+        let loading = self.pending_playlist_favorites.contains(&target);
+        let action = target.action(!favorite);
+        let icon = if favorite {
+            IconName::Check
+        } else {
+            IconName::Plus
+        };
+        let button = Button::new("favorite-playlist")
+            .outline()
+            .rounded(px(999.))
+            .h(px(36.))
+            .p_0()
+            .bg(theme.transparent)
+            .border_color(theme.secondary_foreground.opacity(0.55))
+            .accessibility_label(target.action(true))
+            .toggled(favorite)
+            .loading(loading)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_playlist_favorite(cx)));
+
+        Some(match target {
+            FavoriteTarget::Artist(_) => {
+                let button = button.w(rems(6.5));
+                if loading {
+                    button
+                } else if favorite {
+                    button
+                        .icon(Icon::new(icon).text_color(theme.primary))
+                        .label("关注中")
+                        .tooltip(action)
+                } else {
+                    button.icon(icon).label(action)
+                }
+            }
+            FavoriteTarget::Playlist(_) | FavoriteTarget::Album(_) => button
+                .large()
+                .w(px(36.))
+                .icon(icon)
+                .tooltip(action)
+                .when(favorite, |button| {
+                    button.primary().border_color(theme.primary)
+                }),
+        })
+    }
+
+    fn toggle_playlist_favorite(&mut self, cx: &mut Context<Self>) {
+        let selected = match self.main_content {
+            MainContent::Artist => self
+                .artist
+                .selected
+                .clone()
+                .map(SearchArtist::into_playlist),
+            MainContent::Playlist => self.playlist.selected.clone(),
+            _ => None,
+        };
+        let Some(playlist) = selected else {
+            return;
+        };
+        let Some((target, was_favorite)) = self
+            .playlist_list
+            .read(cx)
+            .delegate()
+            .favorite_state(&playlist.id)
+        else {
+            return;
+        };
+        let Some(credential) = self.account.read(cx).credential.clone() else {
+            return;
+        };
+        let Some(account_id) = self.account.read(cx).id() else {
+            return;
+        };
+        let Some(client) = self.protocol_client.clone() else {
+            self.notify_error("QQ 音乐客户端不可用", cx);
+            return;
+        };
+        if !self.pending_playlist_favorites.insert(target.clone()) {
+            return;
+        }
+        cx.notify();
+
+        let favorite = !was_favorite;
+        let generation = self.library_generation;
+        let request_target = target.clone();
+        let task = RUNTIME.spawn(async move {
+            match request_target {
+                FavoriteTarget::Playlist(diss_id) => {
+                    client
+                        .set_playlist_favorite(&credential, diss_id, favorite)
+                        .await
+                }
+                FavoriteTarget::Album(mid) => {
+                    client.set_album_favorite(&credential, &mid, favorite).await
+                }
+                FavoriteTarget::Artist(mid) => {
+                    client
+                        .set_artist_followed(&credential, &mid, favorite)
+                        .await
+                }
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task
+                .await
+                .context("更新音乐库任务失败")
+                .and_then(|result| result);
+            let _ = this.update(cx, |this, cx| {
+                if this.library_generation != generation
+                    || this.account.read(cx).id() != Some(account_id)
+                {
+                    return;
+                }
+                this.pending_playlist_favorites.remove(&target);
+                match result {
+                    Ok(()) => this.apply_playlist_favorite(account_id, playlist, favorite, cx),
+                    Err(error) => {
+                        let action = target.action(favorite);
+                        this.notify_error(
+                            format!("{action}“{}”失败：{error:#}", playlist.title),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn apply_playlist_favorite(
+        &mut self,
+        account_id: u64,
+        playlist: UserPlaylist,
+        favorite: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(
+            playlist.id,
+            UserPlaylistId::Favorite { .. } | UserPlaylistId::Recommended { .. }
+        ) {
+            self.library_cache.invalidate_directory(account_id);
+        }
+        let current = self.current_library_id();
+        self.playlist.selected_index = self.playlist_list.update(cx, |list, cx| {
+            let delegate = list.delegate_mut();
+            delegate.set_playlist_favorite(playlist, favorite);
+            cx.notify();
+            current
+                .as_ref()
+                .filter(|_| self.main_content == MainContent::Playlist)
+                .and_then(|id| delegate.position(id))
+        });
+        self.save_library_preferences(cx);
+        let _ = self.window_handle.update(cx, |_, window, cx| {
+            self.sync_playlist_selection(window, cx);
         });
     }
 
@@ -849,6 +1180,7 @@ impl BrowserView {
         });
         let owner_identity = owner.zip(owner_avatar_url);
         let has_tracks = !self.track_table.read(cx).delegate().tracks().is_empty();
+        let favorite_button = self.favorite_button(&playlist.id, cx);
         let title_size = if playlist_title_is_long(&playlist.title) {
             if narrow {
                 px(22.)
@@ -913,7 +1245,7 @@ impl BrowserView {
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(match &playlist.id {
-                                            UserPlaylistId::Artist { .. } => "歌手",
+                                            UserPlaylistId::Artist { .. } => "艺人",
                                             UserPlaylistId::Album { .. } => "专辑",
                                             UserPlaylistId::Chart { .. } => "排行榜",
                                             _ => "歌单",
@@ -968,34 +1300,40 @@ impl BrowserView {
                                     ),
                             )
                             .child(
-                                h_flex().pt_2().child(
-                                    Button::new("play-all")
-                                        .primary()
-                                        .rounded(px(999.))
-                                        .h(px(44.))
-                                        .min_w(px(44.))
-                                        .px_4()
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .text_color(theme.primary_foreground)
-                                                .child(media_icon(
-                                                    MediaIcon::Play,
-                                                    self.preferences
-                                                        .read(cx)
-                                                        .color_theme
-                                                        .palette()
-                                                        .primary_foreground,
-                                                    px(17.),
-                                                ))
-                                                .child("播放全部"),
-                                        )
-                                        .when(!has_tracks, |button| button.bg(theme.button_primary))
-                                        .disabled(!has_tracks)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.select_track(None, cx)
-                                        })),
-                                ),
+                                h_flex()
+                                    .pt_2()
+                                    .gap_3()
+                                    .child(
+                                        Button::new("play-all")
+                                            .primary()
+                                            .rounded(px(999.))
+                                            .h(px(44.))
+                                            .min_w(px(44.))
+                                            .px_4()
+                                            .child(
+                                                h_flex()
+                                                    .gap_2()
+                                                    .text_color(theme.primary_foreground)
+                                                    .child(media_icon(
+                                                        MediaIcon::Play,
+                                                        self.preferences
+                                                            .read(cx)
+                                                            .color_theme
+                                                            .palette()
+                                                            .primary_foreground,
+                                                        px(17.),
+                                                    ))
+                                                    .child("播放全部"),
+                                            )
+                                            .when(!has_tracks, |button| {
+                                                button.bg(theme.button_primary)
+                                            })
+                                            .disabled(!has_tracks)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.select_track(None, cx)
+                                            })),
+                                    )
+                                    .children(favorite_button),
                             ),
                     ),
             )

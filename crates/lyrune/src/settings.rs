@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
@@ -57,6 +58,33 @@ pub enum PersistedQueueContinuation {
 pub struct PersistedLibraryView {
     pub account_id: u64,
     pub playlist_id: UserPlaylistId,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibrarySort {
+    #[default]
+    #[serde(alias = "type")]
+    Recent,
+    Name,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct LibraryPreferences {
+    pub sort: LibrarySort,
+    pub pinned: Vec<UserPlaylistId>,
+    pub recently_played: Vec<UserPlaylistId>,
+}
+
+impl Default for LibraryPreferences {
+    fn default() -> Self {
+        Self {
+            sort: LibrarySort::Recent,
+            pinned: vec![UserPlaylistId::Liked],
+            recently_played: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -464,6 +492,7 @@ pub struct AppSettings {
     pub lyric_scroll_frame_rate: FrameRate,
     pub progress_frame_rate: FrameRate,
     pub last_library_view: Option<PersistedLibraryView>,
+    pub library_preferences: BTreeMap<u64, LibraryPreferences>,
     pub current_playback: Option<PersistedPlayback>,
     #[serde(skip_serializing_if = "Option::is_none")]
     playback_revision: Option<u64>,
@@ -506,6 +535,7 @@ impl Default for AppSettings {
             lyric_scroll_frame_rate: FrameRate::Display,
             progress_frame_rate: FrameRate::Fps30,
             last_library_view: None,
+            library_preferences: BTreeMap::new(),
             current_playback: None,
             window_size: None,
             sidebar_width: None,
@@ -852,6 +882,11 @@ struct CachedLibraryDirectory {
 }
 
 impl LibraryCache {
+    pub fn invalidate_directory(&mut self, account_id: u64) {
+        self.directories
+            .retain(|directory| directory.account_id != account_id);
+    }
+
     pub fn update_liked_track_count(&mut self, account_id: u64, liked: bool) {
         if let Some(directory) = self
             .directories
@@ -1122,6 +1157,7 @@ mod tests {
             lyric_scroll_frame_rate: FrameRate::Display,
             progress_frame_rate: FrameRate::Fps60,
             last_library_view: None,
+            library_preferences: BTreeMap::new(),
             current_playback: None,
             window_size: None,
             sidebar_width: None,
@@ -1194,6 +1230,21 @@ mod tests {
     }
 
     #[test]
+    fn test_library_preferences_migration() {
+        let settings: LibraryPreferences =
+            serde_json::from_str(r#"{"sort":"type","filter":"albums","recent":["Liked"]}"#)
+                .unwrap();
+        assert_eq!(settings.sort, LibrarySort::Recent);
+        assert!(
+            serde_json::to_value(&settings)
+                .unwrap()
+                .get("filter")
+                .is_none()
+        );
+        assert!(settings.recently_played.is_empty());
+    }
+
+    #[test]
     fn test_legacy_background_settings() {
         let settings: AppSettings = serde_json::from_str(
             r#"{"lyric_tint_percent": 0, "lyric_background_contrast_lc": 60, "lyric_background_blur_percent": 12, "lyric_line_spacing": 80}"#,
@@ -1255,6 +1306,21 @@ mod tests {
                 account_id: 10001,
                 playlist_id: UserPlaylistId::Created { tid: 84, dir_id: 0 },
             }),
+            library_preferences: BTreeMap::from([(
+                10001,
+                LibraryPreferences {
+                    sort: LibrarySort::Name,
+                    pinned: vec![
+                        UserPlaylistId::Artist {
+                            mid: "artist".into(),
+                        },
+                        UserPlaylistId::Liked,
+                    ],
+                    recently_played: vec![UserPlaylistId::Album {
+                        mid: "album".into(),
+                    }],
+                },
+            )]),
             current_playback: Some(PersistedPlayback {
                 account_id: 10001,
                 playlist_id: UserPlaylistId::Recommendation {

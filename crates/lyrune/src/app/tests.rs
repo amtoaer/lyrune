@@ -306,6 +306,35 @@ fn test_replace_playback_queue() {
 }
 
 #[test]
+fn test_playlist_play_requires_audio() {
+    let mut state = PlaybackState::new(None, &AppSettings::default());
+    let queue = |id| PlaybackQueue {
+        playlist_id: UserPlaylistId::Favorite { diss_id: id },
+        tracks: vec![Arc::new(track("song"))],
+        modified: false,
+        continuation: None,
+        shuffle_order: None,
+    };
+    let elapsed = Duration::from_millis(250);
+    state.replace_queue(queue(1));
+    state.position = Duration::from_secs(42);
+    assert_eq!(state.take_played_playlist(Duration::ZERO), None);
+    state.replace_queue(queue(2));
+    assert_eq!(
+        state.take_played_playlist(elapsed),
+        Some(UserPlaylistId::Favorite { diss_id: 2 })
+    );
+    assert_eq!(state.take_played_playlist(elapsed), None);
+    state.replace_queue(queue(3));
+    state
+        .queue
+        .as_mut()
+        .unwrap()
+        .insert_external_track_after_current(None, Arc::new(track("search")));
+    assert_eq!(state.take_played_playlist(elapsed), None);
+}
+
+#[test]
 fn test_playback_snapshot() {
     let mut settings = AppSettings::default();
     settings.playback_quality = Quality::High;
@@ -895,7 +924,6 @@ fn playlist_at_scroll_position(
             owner_avatar_url: None,
             track_count: 0,
         },
-        selected_index: None,
         scroll_position: PlaylistScrollPosition {
             row: scroll_row,
             offset_y,
@@ -987,7 +1015,6 @@ fn new_navigation_can_claim_a_forward_resource_before_clearing_it() {
         back: Vec::new(),
         forward: vec![NavigationPage::Playlist {
             playlist: playlist.clone(),
-            selected_index: None,
             scroll_position: PlaylistScrollPosition::top(),
             resource: Some(resource),
         }],
@@ -996,7 +1023,6 @@ fn new_navigation_can_claim_a_forward_resource_before_clearing_it() {
     let claimed = weak.upgrade().expect("forward resource remains available");
     let target = NavigationPage::Playlist {
         playlist,
-        selected_index: None,
         scroll_position: PlaylistScrollPosition::top(),
         resource: Some(claimed),
     };
@@ -1349,7 +1375,7 @@ fn artist_results_keep_independent_pages() {
     assert!(!albums.has_more && !resource.albums_loading_more);
     assert_eq!(
         resource.song_error.as_deref(),
-        Some("加载歌手歌曲失败：songs: offline")
+        Some("加载艺人歌曲失败：songs: offline")
     );
 
     resource.songs_loading = true;
@@ -1376,7 +1402,7 @@ fn artist_results_keep_independent_pages() {
 fn search_categories_follow_the_product_order() {
     assert_eq!(
         SearchCategory::ALL.map(SearchCategory::label),
-        ["单曲", "歌单", "专辑", "歌手"]
+        ["单曲", "歌单", "专辑", "艺人"]
     );
 }
 

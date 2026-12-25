@@ -336,6 +336,7 @@ impl BrowserView {
                                         .child(
                                             section_header("智能推荐", narrow).px_2().child(
                                                 Button::new("home-charts")
+                                                    .debug_selector(|| "home-charts".into())
                                                     .ghost()
                                                     .label("排行榜 ›")
                                                     .on_click(cx.listener(

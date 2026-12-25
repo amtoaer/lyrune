@@ -1,4 +1,4 @@
-//! 歌手页面的歌曲、专辑分页及其展示；播放时将选中的页面数据交给独立队列。
+//! 艺人页面的歌曲、专辑分页及其展示；播放时将选中的页面数据交给独立队列。
 
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use gpui_component::{
     table::DataTable,
     v_flex,
 };
-use lyrune_api::{SearchAlbum, SearchArtist, Track};
+use lyrune_api::{SearchAlbum, SearchArtist, Track, UserPlaylistId};
 use lyrune_audio::AudioPlayer;
 
 use super::browser::BrowserView;
@@ -259,6 +259,7 @@ impl BrowserView {
         let Some(artist) = self.artist.selected.clone() else {
             return div().into_any_element();
         };
+        let follow = self.favorite_button(&UserPlaylistId::Artist { mid: artist.mid }, cx);
         let cover_size = if narrow {
             px(112.)
         } else if compact {
@@ -320,7 +321,7 @@ impl BrowserView {
                                         .text_xs()
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
-                                        .child("歌手"),
+                                        .child("艺人"),
                                 ),
                             )
                             .child(
@@ -355,34 +356,40 @@ impl BrowserView {
                                     }),
                             )
                             .child(
-                                h_flex().pt_2().child(
-                                    Button::new("play-all-artist")
-                                        .primary()
-                                        .rounded(px(999.))
-                                        .h(px(44.))
-                                        .min_w(px(44.))
-                                        .px_4()
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .text_color(theme.primary_foreground)
-                                                .child(media_icon(
-                                                    MediaIcon::Play,
-                                                    self.preferences
-                                                        .read(cx)
-                                                        .color_theme
-                                                        .palette()
-                                                        .primary_foreground,
-                                                    px(17.),
-                                                ))
-                                                .child("播放全部"),
-                                        )
-                                        .when(!has_tracks, |button| button.bg(theme.button_primary))
-                                        .disabled(!has_tracks)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.select_artist_track(None, cx)
-                                        })),
-                                ),
+                                h_flex()
+                                    .pt_2()
+                                    .gap_3()
+                                    .child(
+                                        Button::new("play-all-artist")
+                                            .primary()
+                                            .rounded(px(999.))
+                                            .h(px(44.))
+                                            .min_w(px(44.))
+                                            .px_4()
+                                            .child(
+                                                h_flex()
+                                                    .gap_2()
+                                                    .text_color(theme.primary_foreground)
+                                                    .child(media_icon(
+                                                        MediaIcon::Play,
+                                                        self.preferences
+                                                            .read(cx)
+                                                            .color_theme
+                                                            .palette()
+                                                            .primary_foreground,
+                                                        px(17.),
+                                                    ))
+                                                    .child("播放全部"),
+                                            )
+                                            .when(!has_tracks, |button| {
+                                                button.bg(theme.button_primary)
+                                            })
+                                            .disabled(!has_tracks)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.select_artist_track(None, cx)
+                                            })),
+                                    )
+                                    .children(follow),
                             ),
                     ),
             )

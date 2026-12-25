@@ -9,6 +9,7 @@ use super::response::{
     bool_field, bool_value, find_array_recursively, find_object_recursively, find_string_in_object,
     find_string_recursively, first_field, integer_field, integer_value, string_field,
 };
+use super::search::parse_search_album;
 use super::{Platform, ProtocolClient};
 use crate::account::is_credential_rejected;
 use crate::signing::hash33;
@@ -211,6 +212,172 @@ impl ProtocolClient {
         }
 
         Ok(favorites)
+    }
+
+    pub async fn favorite_albums(
+        &self,
+        credential: &CredentialSession,
+    ) -> Result<Vec<UserPlaylist>> {
+        let current = credential.ensure_fresh().await?;
+        let mut albums = Vec::new();
+        let mut seen = HashSet::new();
+        let mut offset = 0_u64;
+        loop {
+            let data = self
+                .call_with_session(
+                    "music.musicasset.AlbumFavRead",
+                    "CgiGetAlbumFavInfo",
+                    json!({ "euin": current.encrypted_uin, "offset": offset, "size": 100 }),
+                    credential,
+                    &current,
+                    Platform::Desktop,
+                )
+                .await
+                .context("无法加载用户收藏的 QQ 音乐专辑")?;
+            let page = data["v_list"]
+                .as_array()
+                .context("专辑收藏响应缺少 v_list")?;
+            albums.extend(
+                page.iter()
+                    .filter_map(parse_favorite_album)
+                    .filter(|album| seen.insert(album.id.clone())),
+            );
+            if page.is_empty() || !bool_field(&data, &["hasmore"]).unwrap_or(false) {
+                break;
+            }
+            offset = offset.saturating_add(page.len() as u64);
+        }
+        Ok(albums)
+    }
+
+    pub async fn followed_artists(
+        &self,
+        credential: &CredentialSession,
+    ) -> Result<Vec<SearchArtist>> {
+        let current = credential.ensure_fresh().await?;
+        let mut artists = Vec::new();
+        let mut seen = HashSet::new();
+        let mut offset = 0_u64;
+        loop {
+            let data = self
+                .call_with_session(
+                    "music.concern.RelationList",
+                    "GetFollowSingerList",
+                    json!({ "HostUin": current.encrypted_uin, "From": offset, "Size": 100 }),
+                    credential,
+                    &current,
+                    Platform::Desktop,
+                )
+                .await
+                .context("无法加载 QQ 音乐关注的艺人")?;
+            let page = data["List"].as_array().context("关注艺人响应缺少 List")?;
+            artists.extend(
+                page.iter()
+                    .filter_map(parse_followed_artist)
+                    .filter(|artist| seen.insert(artist.mid.clone())),
+            );
+            if page.is_empty() || !bool_field(&data, &["HasMore"]).unwrap_or(false) {
+                break;
+            }
+            offset = offset.saturating_add(page.len() as u64);
+        }
+        Ok(artists)
+    }
+
+    pub async fn set_artist_followed(
+        &self,
+        credential: &CredentialSession,
+        mid: &str,
+        followed: bool,
+    ) -> Result<()> {
+        ensure!(!mid.trim().is_empty(), "关注艺人需要有效的艺人 MID");
+        let data = self
+            .call(
+                "Concern.ConcernSystemServer",
+                "cgi_concern_user_v2",
+                json!({
+                    "opertype": if followed { 0 } else { 1 },
+                    "source": 0,
+                    "encrypt_singerid": 1,
+                    "userinfo": { "usertype": 1, "userid": mid },
+                }),
+                credential,
+                Platform::Desktop,
+            )
+            .await
+            .with_context(|| format!("无法修改艺人 {mid} 的关注状态"))?;
+        let code = data["code"]
+            .as_i64()
+            .context("关注艺人响应缺少有效的 code")?;
+        ensure!(code == 0, "QQ 音乐关注艺人接口返回错误码 {code}");
+        Ok(())
+    }
+
+    pub async fn set_album_favorite(
+        &self,
+        credential: &CredentialSession,
+        mid: &str,
+        favorite: bool,
+    ) -> Result<()> {
+        let detail = self
+            .call(
+                "music.musichallAlbum.AlbumInfoServer",
+                "GetAlbumDetail",
+                json!({ "albumMId": mid }),
+                credential,
+                Platform::Desktop,
+            )
+            .await
+            .with_context(|| format!("无法查询专辑 {mid} 的数字 ID"))?;
+        let album_id = integer_field(&detail["basicInfo"], &["albumID"])
+            .filter(|id| *id != 0)
+            .with_context(|| format!("专辑 {mid} 缺少有效的数字 ID"))?;
+        let method = if favorite {
+            "FavAlbum"
+        } else {
+            "CancelFavAlbum"
+        };
+        let data = self
+            .call(
+                "music.musicasset.AlbumFavWrite",
+                method,
+                json!({ "v_albumId": [album_id] }),
+                credential,
+                Platform::Desktop,
+            )
+            .await
+            .with_context(|| format!("无法修改专辑 {album_id} 的收藏状态"))?;
+        check_favorite_result(&data, "v_failedAlbumId")
+    }
+
+    pub async fn set_playlist_favorite(
+        &self,
+        credential: &CredentialSession,
+        diss_id: u64,
+        favorite: bool,
+    ) -> Result<()> {
+        ensure!(diss_id != 0, "收藏歌单需要有效的歌单 ID");
+        let current = credential.ensure_fresh().await?;
+        let method = if favorite {
+            "FavPlaylist"
+        } else {
+            "CancelFavPlaylist"
+        };
+        let data = self
+            .call_with_session(
+                "music.musicasset.PlaylistFavWrite",
+                method,
+                json!({
+                    "uin": current.music_id.to_string(),
+                    "v_playlistId": [diss_id],
+                }),
+                credential,
+                &current,
+                Platform::Desktop,
+            )
+            .await
+            .with_context(|| format!("无法修改歌单 {diss_id} 的收藏状态"))?;
+        check_favorite_result(&data, "v_failedPlaylistId")
     }
 
     pub async fn recommended_playlists(
@@ -601,16 +768,7 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
         .get("singer")
         .or_else(|| value.get("singers"))
         .and_then(Value::as_array);
-    let artists = artist_values
-        .map(|artists| {
-            artists
-                .iter()
-                .filter_map(|artist| string_field(artist, &["name", "title"]))
-                .filter(|name| !name.is_empty())
-                .collect::<Vec<_>>()
-                .join(" / ")
-        })
-        .unwrap_or_default();
+    let artists = artist_names(artist_values);
     let artist_details = artist_values
         .map(|artists| {
             artists
@@ -672,6 +830,36 @@ pub(super) fn parse_track(value: &Value) -> Result<Track> {
 fn recommendation_tracks(data: &Value, keys: &[&str]) -> Result<Vec<Track>> {
     let values = find_array_recursively(data, keys).context("推荐结果缺少歌曲列表")?;
     values.iter().map(parse_track).collect()
+}
+
+fn artist_names(artists: Option<&Vec<Value>>) -> String {
+    artists
+        .into_iter()
+        .flatten()
+        .filter_map(|artist| string_field(artist, &["name", "title"]))
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+fn parse_followed_artist(value: &Value) -> Option<SearchArtist> {
+    let mid = string_field(value, &["MID"]).filter(|mid| !mid.trim().is_empty())?;
+    let name = string_field(value, &["Name"]).filter(|name| !name.trim().is_empty())?;
+    let cover_url = string_field(value, &["AvatarUrl"])
+        .filter(|url| !url.trim().is_empty())
+        .map(force_https);
+    Some(SearchArtist {
+        mid,
+        name,
+        cover_url,
+    })
+}
+
+fn parse_favorite_album(value: &Value) -> Option<UserPlaylist> {
+    let mut album = parse_search_album(value).ok()?.into_playlist();
+    album.owner = artist_names(value["v_singer"].as_array());
+    album.track_count = integer_field(value, &["songnum"]).unwrap_or_default();
+    Some(album)
 }
 
 fn parse_created_playlist(value: &Value) -> Option<UserPlaylist> {
@@ -861,6 +1049,20 @@ pub(super) fn force_https(url: String) -> String {
         .unwrap_or(url)
 }
 
+fn check_favorite_result(data: &Value, failed_key: &str) -> Result<()> {
+    let result = integer_field(data, &["result"]).context("收藏响应缺少有效的 result")?;
+    ensure!(result == 0, "QQ 音乐收藏接口返回错误码 {result}");
+    let failed = &data[failed_key];
+    ensure!(
+        failed
+            .as_array()
+            .with_context(|| format!("收藏响应缺少有效的 {failed_key}"))?
+            .is_empty(),
+        "QQ 音乐未能修改收藏状态，失败的 ID 为 {failed}"
+    );
+    Ok(())
+}
+
 fn parse_track_liked(value: &Value, mid: &str) -> Option<bool> {
     value
         .get("m_fan")
@@ -954,6 +1156,53 @@ mod tests {
             playback_filename(&track_without_media_mid, Quality::High),
             "M800song-midsong-mid.mp3"
         );
+    }
+
+    #[test]
+    fn test_followed_artist() {
+        let artist = parse_followed_artist(&json!({
+            "MID": "artist-mid", "EncUin": "account", "Name": "Artist",
+            "AvatarUrl": "http://example.test/artist.jpg"
+        }))
+        .unwrap();
+        assert_eq!(artist.mid, "artist-mid");
+        assert_eq!(artist.name, "Artist");
+        assert_eq!(
+            artist.cover_url.as_deref(),
+            Some("https://example.test/artist.jpg")
+        );
+        assert!(parse_followed_artist(&json!({"MID": "", "Name": "Unknown"})).is_none());
+    }
+
+    #[test]
+    fn test_favorite_album() {
+        let album = parse_favorite_album(&json!({
+            "id": 12, "mid": "album-mid", "name": "Album", "songnum": 7,
+            "v_singer": [{"name": "A"}, {"name": "B"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            album.id,
+            UserPlaylistId::Album {
+                mid: "album-mid".into()
+            }
+        );
+        assert_eq!(album.owner, "A / B");
+        assert_eq!(album.track_count, 7);
+    }
+
+    #[test]
+    fn test_favorite_result() {
+        for key in ["v_failedPlaylistId", "v_failedAlbumId"] {
+            assert!(check_favorite_result(&json!({"result": 0, (key): []}), key).is_ok());
+            for data in [
+                json!({"result": 1, (key): []}),
+                json!({"result": 0, (key): [4_270_386_076_u64]}),
+                json!({"result": 0}),
+            ] {
+                assert!(check_favorite_result(&data, key).is_err());
+            }
+        }
     }
 
     #[test]

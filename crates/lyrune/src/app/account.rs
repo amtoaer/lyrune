@@ -553,6 +553,7 @@ impl LyruneView {
             browser.liked_tracks.clear();
             browser.liked_state_loading.clear();
             browser.liked_toggle_loading.clear();
+            browser.pending_playlist_favorites.clear();
             cx.notify();
         });
         self.account.update(cx, |account, _| {
@@ -587,6 +588,9 @@ impl LyruneView {
         self.playback
             .update(cx, |playback, cx| playback.clear_session(cx));
         self.browser.update(cx, |browser, cx| {
+            browser
+                .sidebar_view
+                .update(cx, |sidebar, cx| sidebar.reset_search(cx));
             browser.playlist_list.update(cx, |list, cx| {
                 list.delegate_mut().clear();
                 cx.notify();

@@ -13,9 +13,7 @@ use gpui::Context;
 use lyrune_audio::AudioPlayer;
 use tokio::sync::mpsc;
 
-use super::playback::Playback;
-#[cfg(target_os = "linux")]
-use super::playback::PlaybackEvent;
+use super::playback::{Playback, PlaybackEvent};
 #[cfg(target_os = "linux")]
 use crate::inhibit::InhibitHandle;
 #[cfg(target_os = "linux")]
@@ -254,6 +252,9 @@ impl Playback {
         {
             let (position, elapsed) = audio.position_and_elapsed();
             self.state.position = position;
+            if let Some(id) = self.state.take_played_playlist(elapsed) {
+                cx.emit(PlaybackEvent::PlaylistPlayed(id));
+            }
             self.report_recent_play(elapsed);
         }
 

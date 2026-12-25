@@ -721,7 +721,7 @@ impl Render for SidebarView {
             .child(logo)
             .child(self.library_controls(window, cx))
             .child(
-                div().flex_1().min_h_0().pb_3().child(
+                div().flex_1().min_h_0().child(
                     List::new(&self.playlist_list)
                         .size_full()
                         .px(Scrollbar::width()),

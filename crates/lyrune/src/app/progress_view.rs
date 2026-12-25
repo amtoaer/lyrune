@@ -19,7 +19,11 @@ use super::progress_fraction;
 use crate::design::text_sizes;
 use crate::settings::FrameRate;
 
-pub(super) const EDGE_TIME_LABEL_OFFSET: f32 = 27.;
+const PROGRESS_HEIGHT: Pixels = px(4.);
+const PROGRESS_HIT_ABOVE: f32 = 8.;
+const PROGRESS_HIT_BELOW: f32 = 16.;
+const LABEL_OFFSET_FROM_HIT_AREA: f32 = 27.;
+pub(super) const EDGE_TIME_LABEL_OFFSET: f32 = PROGRESS_HIT_ABOVE + LABEL_OFFSET_FROM_HIT_AREA;
 
 #[derive(PartialEq)]
 pub(super) struct ProgressInput {
@@ -270,12 +274,12 @@ impl Render for PlaybackProgressView {
 
         let track = SliderTrack::new(&self.slider)
             .disabled(!interactive)
-            .h(px(20.))
-            .w_full()
+            .size_full()
+            .pt(px(PROGRESS_HIT_ABOVE))
             .child(
                 SliderIndicator::new(&self.slider)
                     .relative()
-                    .h(px(4.))
+                    .h(PROGRESS_HEIGHT)
                     .w_full()
                     .bg(border)
                     .active(|this| this.bg(bar_color.opacity(0.35)))
@@ -352,18 +356,19 @@ impl Render for PlaybackProgressView {
             );
         let control = BaseSlider::new(&self.slider)
             .disabled(!interactive)
-            .h(px(20.))
-            .w_full()
+            .size_full()
             .child(track);
 
         div()
             .id("player-progress")
             .absolute()
-            .top_0()
+            .top(px(-PROGRESS_HIT_ABOVE))
             .left_0()
             .right_0()
-            .h(px(20.))
-            .when(interactive, |layer| layer.cursor_pointer())
+            .h(PROGRESS_HEIGHT + px(PROGRESS_HIT_ABOVE + PROGRESS_HIT_BELOW))
+            .when(interactive, |layer| {
+                layer.cursor_pointer().block_mouse_except_scroll()
+            })
             // 悬停状态始终跟踪光标，否则 seek 加载期间光标离开会留下过期的 hovered。
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 let bounds = this.slider.read(cx).bounds();
@@ -424,7 +429,7 @@ impl Render for PlaybackProgressView {
                         .child(
                             div()
                                 .absolute()
-                                .top(px(-EDGE_TIME_LABEL_OFFSET))
+                                .top(px(-LABEL_OFFSET_FROM_HIT_AREA))
                                 .left_0()
                                 .w(px(64.))
                                 .text_center()
@@ -436,7 +441,7 @@ impl Render for PlaybackProgressView {
                         .child(
                             div()
                                 .absolute()
-                                .top(px(-EDGE_TIME_LABEL_OFFSET))
+                                .top(px(-LABEL_OFFSET_FROM_HIT_AREA))
                                 .right_0()
                                 .w(px(64.))
                                 .text_center()
@@ -458,11 +463,37 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use gpui::{AppContext as _, MouseButton, TestAppContext, font, point, px};
-    use gpui_component::{ActiveTheme as _, slider::SliderEvent};
+    use gpui::{
+        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
+        ParentElement as _, Render, Styled as _, TestAppContext, Window, div, font, point, px,
+    };
+    use gpui_component::{ActiveTheme as _, v_flex};
 
     use super::{PlaybackProgressView, ProgressInput, SeekTo};
     use crate::settings::FrameRate;
+
+    struct TestProgress {
+        progress: Entity<PlaybackProgressView>,
+        content_clicks: usize,
+        scrolled: bool,
+    }
+
+    impl Render for TestProgress {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            v_flex()
+                .size_full()
+                .child(
+                    div()
+                        .h(px(100.))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, _| this.content_clicks += 1),
+                        )
+                        .on_scroll(cx.listener(|this, _, _, _| this.scrolled = true)),
+                )
+                .child(div().relative().h(px(112.)).child(self.progress.clone()))
+        }
+    }
 
     #[gpui::test]
     fn test_seek_on_release(cx: &mut TestAppContext) {
@@ -470,6 +501,7 @@ mod tests {
         let progress = cx.new(|cx| PlaybackProgressView::new(None, font(".SystemUIFont"), cx));
         progress.update(cx, |view, cx| {
             view.start_track(Duration::from_secs(10), Duration::from_secs(100), cx);
+            view.input.interactive = true;
         });
         let seeks = Rc::new(RefCell::new(Vec::new()));
         let received = seeks.clone();
@@ -478,19 +510,52 @@ mod tests {
                 received.borrow_mut().push(event.0)
             })
         });
-        let slider = progress.read_with(cx, |view, _| view.slider.clone());
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(0.5.into())));
-        cx.run_until_parked();
+        let (host, cx) = cx.add_window_view(|_, _| TestProgress {
+            progress: progress.clone(),
+            content_clicks: 0,
+            scrolled: false,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = progress.read_with(cx, |view, cx| view.slider.read(cx).bounds());
+        assert_eq!(bounds.top(), px(100.));
+        assert_eq!(bounds.size.height, px(4.));
+        let above = point(bounds.center().x, bounds.top() - px(7.));
+        cx.simulate_mouse_move(above, None, Default::default());
+        assert!(progress.read_with(cx, |view, _| view.hovered));
+        cx.simulate_event(gpui::ScrollEvent {
+            position: above,
+            delta: gpui::ScrollDelta::Lines(point(0., -1.)),
+            ..Default::default()
+        });
+        assert!(host.read_with(cx, |host, _| host.scrolled));
+        cx.simulate_mouse_down(above, MouseButton::Left, Default::default());
         assert!(seeks.borrow().is_empty());
         progress.read_with(cx, |view, _| {
             assert_eq!(view.seek_preview, Some(Duration::from_secs(50)));
             assert_eq!(view.position, Duration::from_secs(10));
         });
 
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(0.5.into())));
-        cx.run_until_parked();
+        cx.simulate_mouse_up(above, MouseButton::Left, Default::default());
         assert_eq!(*seeks.borrow(), [Duration::from_secs(50)]);
         progress.read_with(cx, |view, _| assert_eq!(view.seek_preview, None));
+        assert_eq!(host.read_with(cx, |host, _| host.content_clicks), 0);
+        let below = point(bounds.size.width * 0.25, bounds.bottom() + px(15.));
+        cx.simulate_click(below, Default::default());
+        for y in [bounds.top() - px(9.), bounds.bottom() + px(17.)] {
+            cx.simulate_click(point(bounds.center().x, y), Default::default());
+        }
+        assert_eq!(host.read_with(cx, |host, _| host.content_clicks), 1);
+        progress.update(cx, |view, cx| {
+            view.input.interactive = false;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_click(above, Default::default());
+        assert_eq!(host.read_with(cx, |host, _| host.content_clicks), 2);
+        assert_eq!(
+            *seeks.borrow(),
+            [Duration::from_secs(50), Duration::from_secs(25)]
+        );
     }
 
     #[gpui::test]
@@ -537,7 +602,10 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = progress.read_with(cx, |view, cx| view.slider.read(cx).bounds());
         assert!(bounds.size.width > px(0.));
-        let start = point(bounds.left() + bounds.size.width * 0.2, bounds.center().y);
+        let start = point(
+            bounds.left() + bounds.size.width * 0.2,
+            bounds.bottom() + px(15.),
+        );
         cx.simulate_mouse_move(start, None, Default::default());
         cx.simulate_mouse_down(start, MouseButton::Left, Default::default());
         cx.simulate_mouse_move(

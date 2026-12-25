@@ -15,10 +15,13 @@ use gpui_component::{
 use lyrune_api::{RecommendationKind, UserPlaylist, UserPlaylistId};
 
 use super::browser::BrowserView;
-use super::{home_content_width, page_horizontal_padding, page_top_padding, section_header};
+use super::{
+    CARD_INSET, SECTION_GAP, home_content_width, overview_header, page_horizontal_padding,
+    page_top_padding,
+};
 use crate::design::{ButtonLabel as _, text_sizes};
 use crate::icons::{MediaIcon, media_icon_hsla};
-use crate::library::playlist_cover;
+use crate::library::{CARD_GRID_GAP, playlist_cover};
 use crate::runtime::RUNTIME;
 
 #[derive(Default)]
@@ -128,7 +131,7 @@ impl BrowserView {
         } else {
             px(168.)
         };
-        let card_width = cover_size + px(16.);
+        let card_width = cover_size + CARD_INSET * 2.;
         let grid_width = home_content_width(compact, narrow);
         let stack_recommendations = content_width - page_horizontal_padding(narrow) * 2. < px(600.);
         let cards = self
@@ -149,7 +152,7 @@ impl BrowserView {
                     .ghost()
                     .w(card_width)
                     .h(cover_size + px(74.))
-                    .p_2()
+                    .p(CARD_INSET)
                     .rounded(px(12.))
                     .tooltip(title.clone())
                     .child(
@@ -157,7 +160,13 @@ impl BrowserView {
                             .size_full()
                             .items_start()
                             .gap_2()
-                            .child(div().rounded(px(14.)).shadow_sm().child(cover))
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("home-playlist-cover-{index}"))
+                                    .rounded(px(14.))
+                                    .shadow_sm()
+                                    .child(cover),
+                            )
                             .child(
                                 div()
                                     .w_full()
@@ -186,6 +195,7 @@ impl BrowserView {
         let guess_icon = media_icon_hsla(MediaIcon::Headphones, theme.primary, px(25.));
         let [daily_card, radar_entry, guess_entry] = [
             Button::new("home-daily")
+                .debug_selector(|| "home-daily".into())
                 .ghost()
                 .w_full()
                 .min_w_0()
@@ -289,6 +299,7 @@ impl BrowserView {
                     this.start_home_recommendation(RecommendationKind::Radar, cx)
                 })),
             Button::new("home-guess")
+                .debug_selector(|| "home-guess".into())
                 .ghost()
                 .w_full()
                 .h(px(72.))
@@ -329,6 +340,35 @@ impl BrowserView {
                 })),
         ];
 
+        let recommendations_header = overview_header("智能推荐", narrow, Pixels::ZERO, cx).child(
+            Button::new("home-charts")
+                .debug_selector(|| "home-charts".into())
+                .ghost()
+                .sized_label("排行榜 ›", sizes.label)
+                .on_click(cx.listener(|this, _, window, cx| this.show_charts(window, cx))),
+        );
+        let recommendations = div()
+            .w_full()
+            .grid()
+            .grid_cols(if stack_recommendations { 1 } else { 2 })
+            .gap_4()
+            .child(daily_card)
+            .child(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_3()
+                    .child(radar_entry)
+                    .child(guess_entry),
+            );
+        let playlist_inset = if cards.is_empty() {
+            Pixels::ZERO
+        } else {
+            CARD_INSET
+        };
+        let playlists_header =
+            overview_header("今日歌单", narrow, playlist_inset, cx).mt(SECTION_GAP);
+
         let area = div()
             .id("home-page")
             .size_full()
@@ -340,69 +380,26 @@ impl BrowserView {
                     .w_full()
                     .px(page_horizontal_padding(narrow))
                     .pt(page_top_padding(narrow))
-                    .pb_8()
                     .child(
                         h_flex().w_full().justify_center().child(
                             v_flex()
                                 .w_full()
                                 .max_w(grid_width)
-                                .child(
-                                    v_flex()
-                                        .w_full()
-                                        .mb_6()
-                                        .gap_3()
-                                        .child(
-                                            section_header("智能推荐", narrow, cx).px_2().child(
-                                                Button::new("home-charts")
-                                                    .debug_selector(|| "home-charts".into())
-                                                    .ghost()
-                                                    .sized_label("排行榜 ›", sizes.label)
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.show_charts(window, cx)
-                                                        },
-                                                    )),
-                                            ),
-                                        )
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .grid()
-                                                .grid_cols(if stack_recommendations {
-                                                    1
-                                                } else {
-                                                    2
-                                                })
-                                                .gap_4()
-                                                .child(daily_card)
-                                                .child(
-                                                    v_flex()
-                                                        .w_full()
-                                                        .min_w_0()
-                                                        .gap_3()
-                                                        .child(radar_entry)
-                                                        .child(guess_entry),
-                                                ),
-                                        ),
-                                )
-                                .child(
-                                    v_flex()
-                                        .w_full()
-                                        .px_2()
-                                        .child(section_header("今日歌单", narrow, cx))
-                                        .when_some(self.home.error.clone(), |header, error| {
-                                            header.child(
-                                                div()
-                                                    .text_size(sizes.small)
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(error),
-                                            )
-                                        }),
-                                )
+                                .child(recommendations_header)
+                                .child(recommendations)
+                                .child(playlists_header)
+                                .when_some(self.home.error.clone(), |view, error| {
+                                    view.child(
+                                        div()
+                                            .px(CARD_INSET)
+                                            .text_size(sizes.small)
+                                            .text_color(theme.muted_foreground)
+                                            .child(error),
+                                    )
+                                })
                                 .when(self.home.loading, |view| {
                                     view.child(
                                         h_flex()
-                                            .mt_6()
                                             .gap_2()
                                             .text_color(theme.muted_foreground)
                                             .child(
@@ -425,16 +422,13 @@ impl BrowserView {
                                     )
                                 })
                                 .when(self.home.loaded && self.home.playlists.is_empty(), |view| {
-                                    view.child(
-                                        div().mt_6().child("QQ 音乐暂时没有返回可显示的歌单推荐"),
-                                    )
+                                    view.child(div().child("QQ 音乐暂时没有返回可显示的歌单推荐"))
                                 })
                                 .child(
                                     h_flex()
-                                        .mt_1()
                                         .items_start()
                                         .flex_wrap()
-                                        .gap_4()
+                                        .gap(CARD_GRID_GAP)
                                         .children(cards),
                                 ),
                         ),

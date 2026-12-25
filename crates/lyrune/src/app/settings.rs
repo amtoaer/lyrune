@@ -1657,7 +1657,6 @@ impl Render for SettingsPage {
                                     .justify_center()
                                     .px(page_horizontal_padding(narrow))
                                     .pt_6()
-                                    .pb_8()
                                     .child(
                                         v_flex()
                                             .w_full()

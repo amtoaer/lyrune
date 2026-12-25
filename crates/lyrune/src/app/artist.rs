@@ -19,14 +19,16 @@ use lyrune_audio::AudioPlayer;
 use super::browser::BrowserView;
 use super::navigation::{MainContent, NavigationPage, SharedArtistResource, lock_resource};
 use super::{
-    ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, detail_page_header, detail_title_size,
-    page_horizontal_padding,
+    ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, CARD_INSET, SECTION_GAP, detail_page_header,
+    detail_title_size, overview_header, page_horizontal_padding,
 };
 use crate::design::{ButtonLabel as _, text_sizes};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
-use crate::library::{SearchCard, card_grid_dimensions};
+use crate::library::{CARD_GRID_GAP, SearchCard, TRACK_COVER_SIZE, card_grid_dimensions};
 use crate::runtime::RUNTIME;
+
+const SONG_ROW_HEIGHT: Pixels = px(64.);
 
 pub(super) struct ArtistPageState {
     pub(super) selected: Option<SearchArtist>,
@@ -298,7 +300,7 @@ impl BrowserView {
 
         let (title_size, title_line_height) =
             detail_title_size(compact, narrow, false, sizes.title_scale);
-        detail_page_header(compact, narrow)
+        detail_page_header(narrow)
             .child(
                 h_flex()
                     .w_full()
@@ -354,6 +356,7 @@ impl BrowserView {
                                     .gap_3()
                                     .child(
                                         Button::new("play-all-artist")
+                                            .debug_selector(|| "play-all-artist".into())
                                             .primary()
                                             .rounded(px(999.))
                                             .h(px(44.))
@@ -424,6 +427,7 @@ impl BrowserView {
                     )
                 },
             );
+        let mut song_inset = Pixels::ZERO;
         let song_body = if songs_loading && songs.is_none() {
             h_flex()
                 .h(px(92.))
@@ -452,6 +456,7 @@ impl BrowserView {
                 )
                 .into_any_element()
         } else if let Some(songs) = songs.filter(|songs| !songs.is_empty()) {
+            song_inset = (SONG_ROW_HEIGHT - TRACK_COVER_SIZE) * 0.5;
             self.render_artist_song_table(songs, cx)
         } else {
             h_flex()
@@ -462,6 +467,7 @@ impl BrowserView {
                 .into_any_element()
         };
 
+        let mut album_inset = Pixels::ZERO;
         let album_body = if albums_loading && albums.is_none() {
             h_flex()
                 .h(px(120.))
@@ -491,6 +497,7 @@ impl BrowserView {
                 .into_any_element()
         } else if let Some(albums) = albums.filter(|albums| !albums.is_empty()) {
             let available_width = content_width - page_horizontal_padding(narrow) * 2.;
+            album_inset = CARD_INSET;
             self.render_artist_albums(albums, available_width, compact, scale_factor, cx)
         } else {
             h_flex()
@@ -500,6 +507,35 @@ impl BrowserView {
                 .child("暂无专辑")
                 .into_any_element()
         };
+
+        let view_all = |id: &'static str, tooltip: &'static str| {
+            Button::new(id)
+                .debug_selector(|| id.into())
+                .ghost()
+                .size(px(32.))
+                .p_0()
+                .tooltip(tooltip)
+                .child(media_icon_hsla(
+                    MediaIcon::Forward,
+                    theme.foreground,
+                    px(20.),
+                ))
+        };
+        let songs_header = overview_header("歌曲", narrow, song_inset, cx).child(
+            view_all("view-all-artist-songs", "查看全部歌曲").on_click(cx.listener(
+                |this, _, window, cx| {
+                    if let Some(artist) = this.artist.selected.clone() {
+                        this.open_home_playlist(artist.into_playlist(), window, cx);
+                    }
+                },
+            )),
+        );
+        let albums_header =
+            overview_header("专辑", narrow, album_inset, cx)
+                .mt(SECTION_GAP - song_inset)
+                .child(view_all("view-all-artist-albums", "查看全部专辑").on_click(
+                    cx.listener(|this, _, window, cx| this.open_artist_albums(window, cx)),
+                ));
 
         let area = div()
             .id("artist-page")
@@ -523,90 +559,10 @@ impl BrowserView {
                             v_flex()
                                 .w_full()
                                 .px(page_horizontal_padding(narrow))
-                                .pb_10()
-                                .gap_10()
-                                .child(
-                                    v_flex()
-                                        .w_full()
-                                        .gap_3()
-                                        .child(
-                                            h_flex()
-                                                .justify_between()
-                                                .child(
-                                                    div()
-                                                        .text_size(px(24.) * sizes.title_scale)
-                                                        .font_semibold()
-                                                        .child("歌曲"),
-                                                )
-                                                .child(
-                                                    Button::new("view-all-artist-songs")
-                                                        .debug_selector(|| {
-                                                            "view-all-artist-songs".into()
-                                                        })
-                                                        .ghost()
-                                                        .size(px(32.))
-                                                        .p_0()
-                                                        .mr(px(8.))
-                                                        .tooltip("查看全部歌曲")
-                                                        .child(media_icon_hsla(
-                                                            MediaIcon::Forward,
-                                                            theme.foreground,
-                                                            px(20.),
-                                                        ))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                if let Some(artist) =
-                                                                    this.artist.selected.clone()
-                                                                {
-                                                                    this.open_home_playlist(
-                                                                        artist.into_playlist(),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                            },
-                                                        )),
-                                                ),
-                                        )
-                                        .child(song_body),
-                                )
-                                .child(
-                                    v_flex()
-                                        .w_full()
-                                        .gap_4()
-                                        .child(
-                                            h_flex()
-                                                .justify_between()
-                                                .child(
-                                                    div()
-                                                        .text_size(px(24.) * sizes.title_scale)
-                                                        .font_semibold()
-                                                        .child("专辑"),
-                                                )
-                                                .child(
-                                                    Button::new("view-all-artist-albums")
-                                                        .debug_selector(|| {
-                                                            "view-all-artist-albums".into()
-                                                        })
-                                                        .ghost()
-                                                        .size(px(32.))
-                                                        .p_0()
-                                                        .mr(px(8.))
-                                                        .tooltip("查看全部专辑")
-                                                        .child(media_icon_hsla(
-                                                            MediaIcon::Forward,
-                                                            theme.foreground,
-                                                            px(20.),
-                                                        ))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.open_artist_albums(window, cx)
-                                                            },
-                                                        )),
-                                                ),
-                                        )
-                                        .child(album_body),
-                                ),
+                                .child(songs_header)
+                                .child(song_body)
+                                .child(albums_header)
+                                .child(album_body),
                         ),
                 )
                 .map(|area| {
@@ -821,7 +777,7 @@ impl BrowserView {
         songs: Vec<Arc<Track>>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let height = px(64.) * songs.len() as f32;
+        let height = SONG_ROW_HEIGHT * songs.len() as f32;
         let sync_results = std::mem::take(&mut self.artist.pending_songs_sync);
         let playback = self.playback.read(cx);
         let playback_active = playback
@@ -853,7 +809,7 @@ impl BrowserView {
                     .stripe(false)
                     .header_row_height(px(0.))
                     .scrollbar_visible(false, false)
-                    .with_size(px(64.)),
+                    .with_size(SONG_ROW_HEIGHT),
             )
             .into_any_element()
     }
@@ -869,7 +825,7 @@ impl BrowserView {
         let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let (columns, card_width) = card_grid_dimensions(available_width, compact);
-        let cover_size = card_width - px(16.);
+        let cover_size = card_width - CARD_INSET * 2.;
         let cards = albums
             .into_iter()
             .enumerate()
@@ -890,11 +846,12 @@ impl BrowserView {
                     .ghost()
                     .w(card_width)
                     .h(cover_size + px(74.))
-                    .p_2()
+                    .p(CARD_INSET)
                     .rounded(px(12.))
                     .tooltip(title.clone())
                     .child(
                         v_flex()
+                            .debug_selector(move || format!("artist-album-content-{index}"))
                             .size_full()
                             .items_start()
                             .gap_2()
@@ -927,7 +884,7 @@ impl BrowserView {
             .grid()
             .grid_cols(columns as u16)
             .w_full()
-            .gap_4()
+            .gap(CARD_GRID_GAP)
             .children(cards)
             .into_any_element()
     }

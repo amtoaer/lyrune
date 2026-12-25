@@ -1204,7 +1204,7 @@ impl BrowserView {
                     .build(window, cx)
             })
         });
-        detail_page_header(compact, narrow)
+        detail_page_header(narrow)
             .child(
                 h_flex()
                     .w_full()
@@ -1364,7 +1364,6 @@ impl BrowserView {
                     .flex_1()
                     .min_h_0()
                     .px(page_horizontal_padding(narrow))
-                    .pb_4()
                     .child(
                         div()
                             .size_full()

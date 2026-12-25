@@ -23,7 +23,7 @@ use super::{
 };
 use crate::design::{ButtonLabel as _, text_sizes};
 use crate::icons::{MediaIcon, media_icon_hsla};
-use crate::library::{card_grid_dimensions, playlist_cover};
+use crate::library::{CARD_GRID_GAP, card_grid_dimensions, playlist_cover};
 use crate::runtime::RUNTIME;
 
 #[derive(Default)]
@@ -141,7 +141,7 @@ impl BrowserView {
                     let columns = if available_width < px(640.) { 1 } else { 2 };
                     (
                         columns,
-                        (available_width - px(16.) * (columns - 1) as f32) / columns as f32,
+                        (available_width - CARD_GRID_GAP * (columns - 1) as f32) / columns as f32,
                     )
                 } else {
                     card_grid_dimensions(available_width, narrow)
@@ -245,7 +245,7 @@ impl BrowserView {
                             .grid()
                             .grid_cols(columns as u16)
                             .w_full()
-                            .gap_4()
+                            .gap(CARD_GRID_GAP)
                             .children(cards),
                     )
             })
@@ -259,7 +259,6 @@ impl BrowserView {
                     .items_center()
                     .px(page_horizontal_padding(narrow))
                     .pt(page_top_padding(narrow))
-                    .pb_8()
                     .child(
                         v_flex()
                             .w_full()

@@ -505,7 +505,6 @@ impl BrowserView {
             .mx_auto()
             .px(page_horizontal_padding(narrow))
             .when(virtual_list_active, |this| this.h_full().min_h_0())
-            .when(!virtual_list_active, |this| this.pb_8())
             .gap_5()
             .when(search_loading, |this| {
                 this.child(

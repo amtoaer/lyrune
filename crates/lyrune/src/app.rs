@@ -138,6 +138,18 @@ fn section_header(title: impl IntoElement, narrow: bool, cx: &App) -> Div {
     )
 }
 
+const SECTION_GAP: Pixels = px(24.);
+const SECTION_CONTENT_GAP: Pixels = px(12.);
+const CARD_INSET: Pixels = px(8.);
+
+fn overview_header(title: &'static str, narrow: bool, content_inset: Pixels, cx: &App) -> Div {
+    section_header(title, narrow, cx)
+        .debug_selector(|| title.into())
+        .min_h(px(32.))
+        .px(CARD_INSET)
+        .mb(SECTION_CONTENT_GAP - content_inset)
+}
+
 fn detail_title_size(compact: bool, narrow: bool, long: bool, scale: f32) -> (Pixels, Pixels) {
     let (normal, reduced, height) = if narrow {
         (28., 22., 36.)
@@ -152,20 +164,13 @@ fn detail_title_size(compact: bool, narrow: bool, long: bool, scale: f32) -> (Pi
     )
 }
 
-fn detail_page_header(compact: bool, narrow: bool) -> Div {
+fn detail_page_header(narrow: bool) -> Div {
     v_flex()
-        .min_h(if narrow {
-            px(182.)
-        } else if compact {
-            px(206.)
-        } else {
-            px(238.)
-        })
         .w_full()
         .flex_shrink_0()
         .px(page_horizontal_padding(narrow))
+        .pt(page_top_padding(narrow))
         .pb_3()
-        .child(div().flex_1().min_h_4().max_h(page_top_padding(narrow)))
 }
 
 fn home_content_width(compact: bool, narrow: bool) -> Pixels {

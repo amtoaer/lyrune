@@ -41,12 +41,17 @@ pub enum SearchCard {
     Playlist(Arc<UserPlaylist>),
 }
 
-pub fn card_grid_dimensions(available_width: Pixels, compact: bool) -> (usize, Pixels) {
+pub const CARD_GRID_GAP: Pixels = px(16.);
+pub const TRACK_COVER_SIZE: Pixels = px(44.);
+
+pub fn card_grid_columns(available_width: Pixels, compact: bool) -> usize {
     let min_card_width = if compact { px(148.) } else { px(164.) };
-    let columns =
-        (((available_width + px(16.)) / (min_card_width + px(16.))).floor() as usize).max(1);
-    let card_width = (available_width - px(16.) * (columns - 1) as f32) / columns as f32;
-    (columns, card_width)
+    let columns = (available_width + CARD_GRID_GAP) / (min_card_width + CARD_GRID_GAP);
+    (columns.floor() as usize).max(1)
+}
+
+pub fn card_width_for_columns(available_width: Pixels, columns: usize) -> Pixels {
+    (available_width - CARD_GRID_GAP * (columns - 1) as f32) / columns as f32
 }
 
 pub struct SearchCardGridDelegate {
@@ -91,7 +96,8 @@ impl SearchCardGridDelegate {
         window: &Window,
     ) -> bool {
         let compact = window.viewport_size().width < px(1120.);
-        let (columns, card_width) = card_grid_dimensions(available_width, compact);
+        let columns = card_grid_columns(available_width, compact);
+        let card_width = card_width_for_columns(available_width, columns);
         let cover_size = card_width - px(16.);
         let card_height = cover_size + caption_height;
         let scale_factor = window.scale_factor();
@@ -335,15 +341,6 @@ impl ListDelegate for SearchCardGridDelegate {
         self.cards.len().div_ceil(self.columns.max(1))
     }
 
-    fn render_section_header(
-        &mut self,
-        _: usize,
-        _: &mut Window,
-        _: &mut Context<ListState<Self>>,
-    ) -> Option<impl IntoElement> {
-        Some(div().w_full().h(px(24.)))
-    }
-
     fn render_item(
         &mut self,
         index: IndexPath,
@@ -361,9 +358,16 @@ impl ListDelegate for SearchCardGridDelegate {
         Some(
             ListItem::new(("search-card-row", index.row))
                 .disabled(true)
-                .h(self.card_height + px(16.))
+                .h(self.card_height + CARD_GRID_GAP)
                 .p_0()
-                .child(h_flex().w_full().items_start().gap_4().children(cards)),
+                .items_start()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap(CARD_GRID_GAP)
+                        .children(cards),
+                ),
         )
     }
 
@@ -395,15 +399,13 @@ impl ListDelegate for SearchCardGridDelegate {
         _: &mut Window,
         _: &mut Context<ListState<Self>>,
     ) -> Option<impl IntoElement> {
-        Some(
+        self.loading_more.then(|| {
             h_flex()
                 .w_full()
                 .h(px(52.))
                 .justify_center()
-                .when(self.loading_more, |this| {
-                    this.child(Spinner::new().with_size(px(18.)))
-                }),
-        )
+                .child(Spinner::new().with_size(px(18.)))
+        })
     }
 }
 
@@ -1296,6 +1298,7 @@ impl TableDelegate for TrackTableDelegate {
             .debug_selector(move || format!("track-row-{row_ix}"))
             .group(format!("track-row-{row_ix}"))
             .mx_1()
+            .border_b_0()
             .rounded(px(9.))
     }
 
@@ -1371,13 +1374,18 @@ impl TableDelegate for TrackTableDelegate {
             }
             "title" => {
                 let cover = self.show_covers.then(|| match track.cover_url.clone() {
-                    Some(url) => img(cached_image_source(url, px(44.), window.scale_factor()))
-                        .size(px(44.))
-                        .flex_shrink_0()
-                        .rounded(px(9.))
-                        .into_any_element(),
+                    Some(url) => img(cached_image_source(
+                        url,
+                        TRACK_COVER_SIZE,
+                        window.scale_factor(),
+                    ))
+                    .size(TRACK_COVER_SIZE)
+                    .flex_shrink_0()
+                    .rounded(px(9.))
+                    .into_any_element(),
                     None => div()
-                        .size(px(44.))
+                        .debug_selector(move || format!("track-cover-{row_ix}"))
+                        .size(TRACK_COVER_SIZE)
                         .flex_shrink_0()
                         .rounded(px(9.))
                         .bg(cx.theme().muted)

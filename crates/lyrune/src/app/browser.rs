@@ -899,13 +899,14 @@ mod tests {
             let highlight = cx.debug_bounds("sidebar-selection-background").unwrap();
             let indicator = cx.debug_bounds("sidebar-selection").unwrap();
             let sidebar = cx.debug_bounds("sidebar-logo").unwrap();
-            let list_right = list.read_with(cx, |list, _| list.scroll_handle().bounds().right());
-            assert_eq!(list_right, sidebar.right());
+            let viewport = list.read_with(cx, |list, _| list.scroll_handle().bounds());
+            assert_eq!(viewport.right(), sidebar.right());
+            assert_eq!(viewport.bottom(), px(760. - 112.));
             assert_eq!(
                 highlight.left() - sidebar.left(),
                 sidebar.right() - highlight.right()
             );
-            assert_eq!(highlight.right(), list_right - Scrollbar::width());
+            assert_eq!(highlight.right(), viewport.right() - Scrollbar::width());
             assert_eq!(indicator.right(), highlight.right() - px(8.));
             browser.read_with(cx, |browser, _| {
                 assert_eq!(browser.playlist.selected.as_ref().unwrap().id, favorite.id);
@@ -1293,6 +1294,40 @@ mod tests {
     }
 
     #[gpui::test]
+    fn test_home_section_spacing(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            window.set_rem_size(px(14.));
+            TestBrowser {
+                browser: new_browser(window, cx),
+                reveal: 0.,
+                hidden: false,
+            }
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        browser.update(cx, |browser, cx| {
+            browser.home.loaded = true;
+            browser.home.playlists = vec![lyrune_api::UserPlaylist::liked()];
+            cx.notify();
+        });
+        for width in [850., 1440.] {
+            cx.simulate_resize(gpui::size(px(width), px(1200.)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let recommendations = cx.debug_bounds("智能推荐").unwrap();
+            let daily = cx.debug_bounds("home-daily").unwrap();
+            let guess = cx.debug_bounds("home-guess").unwrap();
+            let playlists = cx.debug_bounds("今日歌单").unwrap();
+            let cover = cx.debug_bounds("home-playlist-cover-0").unwrap();
+            assert_eq!(daily.top() - recommendations.bottom(), px(12.));
+            assert_eq!(
+                playlists.top() - daily.bottom().max(guess.bottom()),
+                px(24.)
+            );
+            assert_eq!(cover.top() - playlists.bottom(), px(12.));
+        }
+    }
+
+    #[gpui::test]
     fn test_home_and_settings_history(cx: &mut TestAppContext) {
         use gpui::{Modifiers, ScrollDelta, ScrollEvent, point, size};
 
@@ -1639,10 +1674,13 @@ mod tests {
         use crate::app::navigation::{NavigationPage, PlaylistCachePolicy, lock_resource};
 
         cx.update(gpui_component::init);
-        let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
-            browser: new_browser(window, cx),
-            reveal: 0.,
-            hidden: false,
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            window.set_rem_size(px(14.));
+            TestBrowser {
+                browser: new_browser(window, cx),
+                reveal: 0.,
+                hidden: false,
+            }
         });
         cx.simulate_resize(size(px(1000.), px(1900.)));
         let browser = host.read_with(cx, |host, _| host.browser.clone());
@@ -1723,6 +1761,7 @@ mod tests {
         let scrolled_top = cx.debug_bounds("track-row-2").unwrap().top();
         assert!(scrolled_top < row.top());
         let viewport = browser.read_with(cx, |browser, _| browser.artist.scroll_handle.bounds());
+        assert_eq!(viewport.bottom(), px(850. - 112.));
         assert_eq!(cx.debug_bounds("scrollbar-overlay"), Some(viewport));
         cx.update(|window, cx| {
             browser.update(cx, |browser, cx| {
@@ -1773,20 +1812,52 @@ mod tests {
             assert_eq!(queue.tracks.len(), 20);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(cx.debug_bounds("artist-preview-album-9").is_some());
-        assert!(cx.debug_bounds("artist-preview-album-10").is_none());
-        for (width, row_end) in [
-            (850., "artist-preview-album-2"),
-            (1000., "artist-preview-album-3"),
-            (1250., "artist-preview-album-4"),
-            (1440., "artist-preview-album-5"),
+        let preview_ids = [
+            "artist-preview-album-0",
+            "artist-preview-album-1",
+            "artist-preview-album-2",
+            "artist-preview-album-3",
+            "artist-preview-album-4",
+            "artist-preview-album-5",
+            "artist-preview-album-6",
+            "artist-preview-album-7",
+            "artist-preview-album-8",
+            "artist-preview-album-9",
+            "artist-preview-album-10",
+            "artist-preview-album-11",
+            "artist-preview-album-12",
+            "artist-preview-album-13",
+            "artist-preview-album-14",
+        ];
+        for (width, columns) in [
+            (850., 3),
+            (1000., 4),
+            (1250., 5),
+            (1440., 6),
+            (1660., 7),
+            (1840., 7),
         ] {
             cx.simulate_resize(size(px(width), px(1900.)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            let first = cx.debug_bounds("artist-preview-album-0").unwrap();
-            let last = cx.debug_bounds(row_end).unwrap();
-            assert_eq!(first.origin.y, last.origin.y);
+            let first = cx.debug_bounds(preview_ids[0]).unwrap();
+            let last = cx.debug_bounds(preview_ids[columns - 1]).unwrap();
+            let second_row_end = cx.debug_bounds(preview_ids[2 * columns - 1]).unwrap();
+            assert_eq!(first.top(), last.top());
+            assert_eq!(
+                second_row_end.top(),
+                last.bottom() + crate::library::CARD_GRID_GAP
+            );
+            assert_eq!(second_row_end.right(), last.right());
+            assert_eq!(second_row_end.size.width, first.size.width);
+            assert!(cx.debug_bounds(preview_ids[2 * columns]).is_none());
             let row = cx.debug_bounds("track-row-0").unwrap();
+            let play = cx.debug_bounds("play-all-artist").unwrap();
+            let songs = cx.debug_bounds("歌曲").unwrap();
+            let first_cover = cx.debug_bounds("track-cover-0").unwrap();
+            assert!((songs.top() - play.bottom() - px(12.)).abs() <= px(2.));
+            assert_eq!(first_cover.top() - row.top(), px(10.));
+            assert_eq!(row.bottom() - first_cover.bottom(), px(10.));
+            assert_eq!(first_cover.top() - songs.bottom(), px(12.));
             let duration = cx.debug_bounds("track-duration-0").unwrap();
             assert!(
                 (row.right() - duration.right() - px(8.) - Scrollbar::width()).abs() <= px(1.),
@@ -1796,16 +1867,14 @@ mod tests {
                 assert_eq!(table.horizontal_scroll_handle.max_offset().x, px(0.));
             });
             let view_all = cx.debug_bounds("view-all-artist-albums").unwrap();
+            let last_cover = cx.debug_bounds("track-cover-4").unwrap();
+            let albums = cx.debug_bounds("专辑").unwrap();
+            let album_cover = cx.debug_bounds("artist-album-content-0").unwrap();
+            assert_eq!(albums.top() - last_cover.bottom(), px(24.));
+            assert_eq!(album_cover.top() - albums.bottom(), px(12.));
             assert!(
                 (last.right() - view_all.right() - px(8.)).abs() <= px(1.),
                 "view-all button must be inset from the album row at width {width}: {last:?}, {view_all:?}"
-            );
-            assert_eq!(
-                first.size.width,
-                cx.debug_bounds("artist-preview-album-9")
-                    .unwrap()
-                    .size
-                    .width
             );
         }
         cx.simulate_resize(size(px(1000.), px(1900.)));
@@ -1931,11 +2000,14 @@ mod tests {
             (1000., "search-album-3"),
             (1250., "search-album-4"),
             (1440., "search-album-5"),
+            (1840., "search-album-7"),
         ] {
             cx.simulate_resize(size(px(width), px(1900.)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
             let first = cx.debug_bounds("search-album-0").unwrap();
             let last = cx.debug_bounds(row_end).unwrap();
+            let header = cx.debug_bounds("artist-collection-header").unwrap();
+            assert_eq!(first.top(), header.bottom());
             assert_eq!(first.origin.y, last.origin.y);
             let padding = super::super::page_horizontal_padding(width < 900.);
             assert!((last.right() - (px(width) - padding)).abs() <= px(1.));
@@ -1966,6 +2038,15 @@ mod tests {
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(grid.read_with(cx, |list, cx| list.delegate().items_count(0, cx)) > rows_before);
+        let scroll = grid.read_with(cx, |list, _| list.scroll_handle().clone());
+        scroll.set_offset(point(px(0.), -scroll.max_offset().y));
+        grid.update(cx, |_, cx| cx.notify());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let last = cx.debug_bounds("search-album-79").unwrap();
+        assert_eq!(
+            scroll.bounds().bottom() - last.bottom(),
+            crate::library::CARD_GRID_GAP
+        );
         grid.update(cx, |list, cx| {
             list.scroll_handle().set_offset(point(px(0.), -px(300.)));
             cx.notify();
@@ -1997,8 +2078,8 @@ mod tests {
                 &resource
             ));
         });
-        assert!(cx.debug_bounds("artist-preview-album-9").is_some());
-        assert!(cx.debug_bounds("artist-preview-album-10").is_none());
+        assert!(cx.debug_bounds(preview_ids[7]).is_some());
+        assert!(cx.debug_bounds(preview_ids[8]).is_none());
         cx.update(|window, cx| {
             browser.update(cx, |browser, cx| browser.navigate_forward(window, cx))
         });
@@ -2007,5 +2088,22 @@ mod tests {
             grid.read_with(cx, |list, _| list.scroll_handle().offset().y),
             -px(300.)
         );
+
+        lock_resource(&resource).apply_albums(
+            0,
+            Ok(SearchPage {
+                items: albums[..5].to_vec(),
+                has_more: false,
+                next_offset: 5,
+            }),
+        );
+        cx.update(|window, cx| browser.update(cx, |browser, cx| browser.navigate_back(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let fifth = cx.debug_bounds(preview_ids[4]).unwrap();
+        assert_eq!(
+            fifth.left(),
+            cx.debug_bounds(preview_ids[0]).unwrap().left()
+        );
+        assert!(cx.debug_bounds(preview_ids[5]).is_none());
     }
 }

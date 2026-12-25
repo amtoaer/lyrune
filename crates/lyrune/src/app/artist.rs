@@ -25,10 +25,14 @@ use super::{
 use crate::design::{ButtonLabel as _, text_sizes};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
-use crate::library::{CARD_GRID_GAP, SearchCard, TRACK_COVER_SIZE, card_grid_dimensions};
+use crate::library::{
+    CARD_GRID_GAP, SearchCard, TRACK_COVER_SIZE, card_grid_columns, card_width_for_columns,
+};
 use crate::runtime::RUNTIME;
 
 const SONG_ROW_HEIGHT: Pixels = px(64.);
+const ALBUM_PREVIEW_ROWS: usize = 2;
+const ALBUM_PREVIEW_MAX_COLUMNS: usize = 7;
 
 pub(super) struct ArtistPageState {
     pub(super) selected: Option<SearchArtist>,
@@ -192,9 +196,14 @@ impl BrowserView {
         };
         cx.notify();
 
+        let limit = if append {
+            ARTIST_ALBUM_PAGE_SIZE
+        } else {
+            (ALBUM_PREVIEW_ROWS * ALBUM_PREVIEW_MAX_COLUMNS) as u64
+        };
         let task = RUNTIME.spawn(async move {
             client
-                .artist_albums(&credential, &artist, offset, ARTIST_ALBUM_PAGE_SIZE)
+                .artist_albums(&credential, &artist, offset, limit)
                 .await
         });
 
@@ -403,6 +412,9 @@ impl BrowserView {
     ) -> AnyElement {
         let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
+        let available_width = content_width - page_horizontal_padding(narrow) * 2.;
+        let album_columns =
+            card_grid_columns(available_width, compact).min(ALBUM_PREVIEW_MAX_COLUMNS);
         let (songs, songs_loading, song_error, albums, albums_loading, album_error) =
             self.artist.resource.as_ref().map_or_else(
                 || (None, false, None, None, false, None),
@@ -418,7 +430,7 @@ impl BrowserView {
                         state.albums.as_ref().map(|page| {
                             page.items
                                 .iter()
-                                .take(ARTIST_ALBUM_PAGE_SIZE as usize)
+                                .take(album_columns * ALBUM_PREVIEW_ROWS)
                                 .cloned()
                                 .collect::<Vec<_>>()
                         }),
@@ -496,9 +508,8 @@ impl BrowserView {
                 )
                 .into_any_element()
         } else if let Some(albums) = albums.filter(|albums| !albums.is_empty()) {
-            let available_width = content_width - page_horizontal_padding(narrow) * 2.;
             album_inset = CARD_INSET;
-            self.render_artist_albums(albums, available_width, compact, scale_factor, cx)
+            self.render_artist_albums(albums, available_width, album_columns, scale_factor, cx)
         } else {
             h_flex()
                 .h(px(72.))
@@ -818,13 +829,13 @@ impl BrowserView {
         &mut self,
         albums: Vec<Arc<SearchAlbum>>,
         available_width: Pixels,
-        compact: bool,
+        columns: usize,
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
-        let (columns, card_width) = card_grid_dimensions(available_width, compact);
+        let card_width = card_width_for_columns(available_width, columns);
         let cover_size = card_width - CARD_INSET * 2.;
         let cards = albums
             .into_iter()

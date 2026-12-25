@@ -1812,19 +1812,44 @@ mod tests {
             assert_eq!(queue.tracks.len(), 20);
         });
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(cx.debug_bounds("artist-preview-album-9").is_some());
-        assert!(cx.debug_bounds("artist-preview-album-10").is_none());
-        for (width, row_end) in [
-            (850., "artist-preview-album-2"),
-            (1000., "artist-preview-album-3"),
-            (1250., "artist-preview-album-4"),
-            (1440., "artist-preview-album-5"),
+        let preview_ids = [
+            "artist-preview-album-0",
+            "artist-preview-album-1",
+            "artist-preview-album-2",
+            "artist-preview-album-3",
+            "artist-preview-album-4",
+            "artist-preview-album-5",
+            "artist-preview-album-6",
+            "artist-preview-album-7",
+            "artist-preview-album-8",
+            "artist-preview-album-9",
+            "artist-preview-album-10",
+            "artist-preview-album-11",
+            "artist-preview-album-12",
+            "artist-preview-album-13",
+            "artist-preview-album-14",
+        ];
+        for (width, columns) in [
+            (850., 3),
+            (1000., 4),
+            (1250., 5),
+            (1440., 6),
+            (1660., 7),
+            (1840., 7),
         ] {
             cx.simulate_resize(size(px(width), px(1900.)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            let first = cx.debug_bounds("artist-preview-album-0").unwrap();
-            let last = cx.debug_bounds(row_end).unwrap();
-            assert_eq!(first.origin.y, last.origin.y);
+            let first = cx.debug_bounds(preview_ids[0]).unwrap();
+            let last = cx.debug_bounds(preview_ids[columns - 1]).unwrap();
+            let second_row_end = cx.debug_bounds(preview_ids[2 * columns - 1]).unwrap();
+            assert_eq!(first.top(), last.top());
+            assert_eq!(
+                second_row_end.top(),
+                last.bottom() + crate::library::CARD_GRID_GAP
+            );
+            assert_eq!(second_row_end.right(), last.right());
+            assert_eq!(second_row_end.size.width, first.size.width);
+            assert!(cx.debug_bounds(preview_ids[2 * columns]).is_none());
             let row = cx.debug_bounds("track-row-0").unwrap();
             let play = cx.debug_bounds("play-all-artist").unwrap();
             let songs = cx.debug_bounds("歌曲").unwrap();
@@ -1850,13 +1875,6 @@ mod tests {
             assert!(
                 (last.right() - view_all.right() - px(8.)).abs() <= px(1.),
                 "view-all button must be inset from the album row at width {width}: {last:?}, {view_all:?}"
-            );
-            assert_eq!(
-                first.size.width,
-                cx.debug_bounds("artist-preview-album-9")
-                    .unwrap()
-                    .size
-                    .width
             );
         }
         cx.simulate_resize(size(px(1000.), px(1900.)));
@@ -1982,6 +2000,7 @@ mod tests {
             (1000., "search-album-3"),
             (1250., "search-album-4"),
             (1440., "search-album-5"),
+            (1840., "search-album-7"),
         ] {
             cx.simulate_resize(size(px(width), px(1900.)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -2059,8 +2078,8 @@ mod tests {
                 &resource
             ));
         });
-        assert!(cx.debug_bounds("artist-preview-album-9").is_some());
-        assert!(cx.debug_bounds("artist-preview-album-10").is_none());
+        assert!(cx.debug_bounds(preview_ids[7]).is_some());
+        assert!(cx.debug_bounds(preview_ids[8]).is_none());
         cx.update(|window, cx| {
             browser.update(cx, |browser, cx| browser.navigate_forward(window, cx))
         });
@@ -2069,5 +2088,22 @@ mod tests {
             grid.read_with(cx, |list, _| list.scroll_handle().offset().y),
             -px(300.)
         );
+
+        lock_resource(&resource).apply_albums(
+            0,
+            Ok(SearchPage {
+                items: albums[..5].to_vec(),
+                has_more: false,
+                next_offset: 5,
+            }),
+        );
+        cx.update(|window, cx| browser.update(cx, |browser, cx| browser.navigate_back(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let fifth = cx.debug_bounds(preview_ids[4]).unwrap();
+        assert_eq!(
+            fifth.left(),
+            cx.debug_bounds(preview_ids[0]).unwrap().left()
+        );
+        assert!(cx.debug_bounds(preview_ids[5]).is_none());
     }
 }

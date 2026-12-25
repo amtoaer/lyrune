@@ -44,12 +44,14 @@ pub enum SearchCard {
 pub const CARD_GRID_GAP: Pixels = px(16.);
 pub const TRACK_COVER_SIZE: Pixels = px(44.);
 
-pub fn card_grid_dimensions(available_width: Pixels, compact: bool) -> (usize, Pixels) {
+pub fn card_grid_columns(available_width: Pixels, compact: bool) -> usize {
     let min_card_width = if compact { px(148.) } else { px(164.) };
     let columns = (available_width + CARD_GRID_GAP) / (min_card_width + CARD_GRID_GAP);
-    let columns = (columns.floor() as usize).max(1);
-    let card_width = (available_width - CARD_GRID_GAP * (columns - 1) as f32) / columns as f32;
-    (columns, card_width)
+    (columns.floor() as usize).max(1)
+}
+
+pub fn card_width_for_columns(available_width: Pixels, columns: usize) -> Pixels {
+    (available_width - CARD_GRID_GAP * (columns - 1) as f32) / columns as f32
 }
 
 pub struct SearchCardGridDelegate {
@@ -94,7 +96,8 @@ impl SearchCardGridDelegate {
         window: &Window,
     ) -> bool {
         let compact = window.viewport_size().width < px(1120.);
-        let (columns, card_width) = card_grid_dimensions(available_width, compact);
+        let columns = card_grid_columns(available_width, compact);
+        let card_width = card_width_for_columns(available_width, columns);
         let cover_size = card_width - px(16.);
         let card_height = cover_size + caption_height;
         let scale_factor = window.scale_factor();

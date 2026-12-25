@@ -4122,7 +4122,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "anyhow",
  "ashpd 0.13.13",
@@ -4162,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune-api"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4188,7 +4188,7 @@ dependencies = [
 
 [[package]]
 name = "lyrune-audio"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4212,14 +4212,14 @@ dependencies = [
 
 [[package]]
 name = "lyrune-decrypt"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "base64 0.22.1",
 ]
 
 [[package]]
 name = "lyrune-lyrics"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "quick-xml",
  "wana_kana",

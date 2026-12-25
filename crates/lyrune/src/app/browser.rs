@@ -1339,7 +1339,7 @@ mod tests {
             serde_json::from_value::<Chart>(serde_json::json!({
                 "topId": id, "title": format!("榜单 {id}"), "period": "2026_42",
                 "frontPicUrl": "", "updateTips": "每周更新", "totalNum": 1,
-                "song": [{"title": "歌曲", "singerName": "歌手"}],
+                "song": [{"title": "歌曲", "singerName": "艺人"}],
                 "history": {"year": [2026, 2025], "subPeriod": [[42, 41], [52, 50]]}
             }))
             .unwrap()
@@ -1355,7 +1355,7 @@ mod tests {
                 playlist.cover_url = None;
                 let resource = browser.page_resource_cache.playlist(0, playlist.clone(), false, PlaylistCachePolicy::Fresh);
                 let track = serde_json::from_value(serde_json::json!({
-                    "mid": period, "title": period, "artists": "歌手", "album": "专辑", "album_mid": "", "duration_seconds": 180
+                    "mid": period, "title": period, "artists": "艺人", "album": "专辑", "album_mid": "", "duration_seconds": 180
                 })).unwrap();
                 lock_resource(&resource).apply_page(playlist, vec![Arc::new(track)], false, 1, 0);
                 resource

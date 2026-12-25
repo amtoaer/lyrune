@@ -65,7 +65,7 @@ impl SearchCategory {
             Self::Songs => "单曲",
             Self::Playlists => "歌单",
             Self::Albums => "专辑",
-            Self::Artists => "歌手",
+            Self::Artists => "艺人",
         }
     }
 
@@ -262,7 +262,7 @@ impl ArtistResource {
                 self.songs = Some(page.into());
             }
             Err(error) => {
-                self.song_error = Some(format!("加载歌手歌曲失败：{error:#}"));
+                self.song_error = Some(format!("加载艺人歌曲失败：{error:#}"));
             }
         }
     }
@@ -282,7 +282,7 @@ impl ArtistResource {
                 }
             }
             Err(error) => {
-                self.album_error = Some(format!("加载歌手专辑失败：{error:#}"));
+                self.album_error = Some(format!("加载艺人专辑失败：{error:#}"));
             }
         }
     }

@@ -269,8 +269,8 @@ impl ProtocolClient {
                     Platform::Desktop,
                 )
                 .await
-                .context("无法加载 QQ 音乐关注的歌手")?;
-            let page = data["List"].as_array().context("关注歌手响应缺少 List")?;
+                .context("无法加载 QQ 音乐关注的艺人")?;
+            let page = data["List"].as_array().context("关注艺人响应缺少 List")?;
             artists.extend(
                 page.iter()
                     .filter_map(parse_followed_artist)
@@ -290,7 +290,7 @@ impl ProtocolClient {
         mid: &str,
         followed: bool,
     ) -> Result<()> {
-        ensure!(!mid.trim().is_empty(), "关注歌手需要有效的歌手 MID");
+        ensure!(!mid.trim().is_empty(), "关注艺人需要有效的艺人 MID");
         let data = self
             .call(
                 "Concern.ConcernSystemServer",
@@ -305,11 +305,11 @@ impl ProtocolClient {
                 Platform::Desktop,
             )
             .await
-            .with_context(|| format!("无法修改歌手 {mid} 的关注状态"))?;
+            .with_context(|| format!("无法修改艺人 {mid} 的关注状态"))?;
         let code = data["code"]
             .as_i64()
-            .context("关注歌手响应缺少有效的 code")?;
-        ensure!(code == 0, "QQ 音乐关注歌手接口返回错误码 {code}");
+            .context("关注艺人响应缺少有效的 code")?;
+        ensure!(code == 0, "QQ 音乐关注艺人接口返回错误码 {code}");
         Ok(())
     }
 

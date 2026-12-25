@@ -1,4 +1,4 @@
-//! 歌手页面的歌曲、专辑分页及其展示；播放时将选中的页面数据交给独立队列。
+//! 艺人页面的歌曲、专辑分页及其展示；播放时将选中的页面数据交给独立队列。
 
 use std::sync::Arc;
 
@@ -321,7 +321,7 @@ impl BrowserView {
                                         .text_xs()
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
-                                        .child("歌手"),
+                                        .child("艺人"),
                                 ),
                             )
                             .child(

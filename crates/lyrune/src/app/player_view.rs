@@ -1150,7 +1150,7 @@ mod tests {
             .map(|index| {
                 std::sync::Arc::new(
                     serde_json::from_value(serde_json::json!({
-                        "mid": format!("queue-song-{index}"), "title": "歌曲", "artists": "歌手",
+                        "mid": format!("queue-song-{index}"), "title": "歌曲", "artists": "艺人",
                         "album": "专辑", "album_mid": "", "duration_seconds": 180
                     }))
                     .unwrap(),
@@ -1232,7 +1232,7 @@ mod tests {
         });
         controls.update(cx, |view, cx| {
             let track = serde_json::from_value(serde_json::json!({
-                "mid": "song", "title": "歌曲", "artists": "歌手",
+                "mid": "song", "title": "歌曲", "artists": "艺人",
                 "album": "专辑", "album_mid": "", "duration_seconds": 180
             }))
             .unwrap();
@@ -1257,7 +1257,7 @@ mod tests {
         let track = |mid: &str| {
             std::sync::Arc::new(
                 serde_json::from_value(serde_json::json!({
-                    "mid": mid, "title": "歌曲", "artists": "歌手", "album": "专辑",
+                    "mid": mid, "title": "歌曲", "artists": "艺人", "album": "专辑",
                     "album_mid": "", "duration_seconds": 180
                 }))
                 .unwrap(),

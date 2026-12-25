@@ -257,13 +257,13 @@ impl BrowserView {
                     .context("收藏专辑请求等待超过 30 秒")
                     .and_then(|result| result);
                 let artists = artists
-                    .context("关注歌手请求等待超过 30 秒")
+                    .context("关注艺人请求等待超过 30 秒")
                     .and_then(|result| result);
                 if let Err(error) = &albums {
                     this.notify_error(format!("加载收藏的专辑失败：{error:#}"), cx);
                 }
                 if let Err(error) = &artists {
-                    this.notify_error(format!("加载关注的歌手失败：{error:#}"), cx);
+                    this.notify_error(format!("加载关注的艺人失败：{error:#}"), cx);
                 }
                 this.playlist_list.update(cx, |list, cx| {
                     if let Ok(albums) = albums {
@@ -1245,7 +1245,7 @@ impl BrowserView {
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(match &playlist.id {
-                                            UserPlaylistId::Artist { .. } => "歌手",
+                                            UserPlaylistId::Artist { .. } => "艺人",
                                             UserPlaylistId::Album { .. } => "专辑",
                                             UserPlaylistId::Chart { .. } => "排行榜",
                                             _ => "歌单",

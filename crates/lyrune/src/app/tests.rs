@@ -1375,7 +1375,7 @@ fn artist_results_keep_independent_pages() {
     assert!(!albums.has_more && !resource.albums_loading_more);
     assert_eq!(
         resource.song_error.as_deref(),
-        Some("加载歌手歌曲失败：songs: offline")
+        Some("加载艺人歌曲失败：songs: offline")
     );
 
     resource.songs_loading = true;
@@ -1402,7 +1402,7 @@ fn artist_results_keep_independent_pages() {
 fn search_categories_follow_the_product_order() {
     assert_eq!(
         SearchCategory::ALL.map(SearchCategory::label),
-        ["单曲", "歌单", "专辑", "歌手"]
+        ["单曲", "歌单", "专辑", "艺人"]
     );
 }
 

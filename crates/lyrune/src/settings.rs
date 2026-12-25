@@ -26,6 +26,8 @@ pub const MAX_IMAGE_CACHE_CAPACITY: usize = 512;
 pub const MAX_NAVIGATION_HISTORY_LIMIT: usize = 100;
 pub const DEFAULT_SCALE_PERCENT: u32 = 100;
 pub const MIN_SCALE_PERCENT: u32 = 50;
+pub const MIN_UI_SCALE_PERCENT: u32 = 80;
+pub const MAX_UI_SCALE_PERCENT: u32 = 130;
 pub const MAX_LYRIC_SCALE_PERCENT: u32 = 300;
 pub const DEFAULT_LYRIC_GLOW_PERCENT: u32 = 65;
 pub const DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT: u32 = 15;
@@ -455,6 +457,35 @@ impl Shortcuts {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct UiFontScale {
+    pub title: u32,
+    pub body: u32,
+    pub small: u32,
+}
+
+impl Default for UiFontScale {
+    fn default() -> Self {
+        Self {
+            title: DEFAULT_SCALE_PERCENT,
+            body: DEFAULT_SCALE_PERCENT,
+            small: DEFAULT_SCALE_PERCENT,
+        }
+    }
+}
+
+impl UiFontScale {
+    pub fn normalized(self) -> Self {
+        let clamp = |value: u32| value.clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT);
+        Self {
+            title: clamp(self.title),
+            body: clamp(self.body),
+            small: clamp(self.small),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(default)]
@@ -473,6 +504,7 @@ pub struct AppSettings {
     pub ui_font_families: Vec<String>,
     pub monospace_font_families: Vec<String>,
     pub lyric_font_families: Vec<String>,
+    pub ui_font_scale: UiFontScale,
     pub lyric_font_scale: u32,
     pub lyric_line_spacing: u32,
     pub lyric_glow_percent: u32,
@@ -518,6 +550,7 @@ impl Default for AppSettings {
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
+            ui_font_scale: UiFontScale::default(),
             lyric_font_scale: DEFAULT_SCALE_PERCENT,
             lyric_line_spacing: DEFAULT_SCALE_PERCENT,
             lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
@@ -560,6 +593,7 @@ impl AppSettings {
         );
         self.lyric_font_families =
             normalize_font_families(self.lyric_font_families, default_lyric_font_families());
+        self.ui_font_scale = self.ui_font_scale.normalized();
         self.lyric_font_scale = self
             .lyric_font_scale
             .clamp(MIN_SCALE_PERCENT, MAX_LYRIC_SCALE_PERCENT);
@@ -1025,6 +1059,7 @@ mod tests {
             default_monospace_font_families()
         );
         assert_eq!(settings.lyric_font_families, [".SystemUIFont"]);
+        assert_eq!(settings.ui_font_scale, UiFontScale::default());
         assert_eq!(settings.lyric_font_scale, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 65);
@@ -1133,6 +1168,11 @@ mod tests {
             ui_font_families: default_ui_font_families(),
             monospace_font_families: default_monospace_font_families(),
             lyric_font_families: default_lyric_font_families(),
+            ui_font_scale: UiFontScale {
+                title: 0,
+                body: 110,
+                small: 1000,
+            },
             lyric_font_scale: 1000,
             lyric_line_spacing: 0,
             lyric_glow_percent: 150,
@@ -1166,6 +1206,14 @@ mod tests {
         .normalized();
         assert_eq!(settings.volume, 1.);
         assert_eq!(settings.last_nonzero_volume, 0.01);
+        assert_eq!(
+            settings.ui_font_scale,
+            UiFontScale {
+                title: MIN_UI_SCALE_PERCENT,
+                body: 110,
+                small: MAX_UI_SCALE_PERCENT,
+            }
+        );
         assert_eq!(settings.lyric_font_scale, MAX_LYRIC_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, MIN_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 100);
@@ -1274,6 +1322,11 @@ mod tests {
             ui_font_families: vec!["Inter".to_owned(), "Noto Sans CJK SC".to_owned()],
             monospace_font_families: vec!["JetBrains Mono".to_owned()],
             lyric_font_families: vec!["LXGW WenKai".to_owned(), "Noto Sans JP".to_owned()],
+            ui_font_scale: UiFontScale {
+                title: 90,
+                body: 110,
+                small: 125,
+            },
             lyric_font_scale: 150,
             lyric_line_spacing: 80,
             lyric_glow_percent: 50,

@@ -19,8 +19,10 @@ use lyrune_audio::AudioPlayer;
 use super::browser::BrowserView;
 use super::navigation::{MainContent, NavigationPage, SharedArtistResource, lock_resource};
 use super::{
-    ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, detail_page_header, page_horizontal_padding,
+    ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, detail_page_header, detail_title_size,
+    page_horizontal_padding,
 };
+use crate::design::{ButtonLabel as _, text_sizes};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::{SearchCard, card_grid_dimensions};
@@ -255,6 +257,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let Some(artist) = self.artist.selected.clone() else {
             return div().into_any_element();
@@ -293,6 +296,8 @@ impl BrowserView {
                     )
                 });
 
+        let (title_size, title_line_height) =
+            detail_title_size(compact, narrow, false, sizes.title_scale);
         detail_page_header(compact, narrow)
             .child(
                 h_flex()
@@ -318,7 +323,7 @@ impl BrowserView {
                                         .py_1()
                                         .rounded(px(999.))
                                         .bg(theme.muted)
-                                        .text_xs()
+                                        .text_size(sizes.small)
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child("艺人"),
@@ -327,26 +332,14 @@ impl BrowserView {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(if narrow {
-                                        px(28.)
-                                    } else if compact {
-                                        px(34.)
-                                    } else {
-                                        px(44.)
-                                    })
-                                    .line_height(if narrow {
-                                        px(36.)
-                                    } else if compact {
-                                        px(44.)
-                                    } else {
-                                        px(56.)
-                                    })
+                                    .text_size(title_size)
+                                    .line_height(title_line_height)
                                     .font_semibold()
                                     .child(artist.name),
                             )
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_size(sizes.caption)
                                     .font_medium()
                                     .text_color(theme.secondary_foreground)
                                     .child(if track_count == 0 {
@@ -369,6 +362,7 @@ impl BrowserView {
                                             .child(
                                                 h_flex()
                                                     .gap_2()
+                                                    .text_size(sizes.label)
                                                     .text_color(theme.primary_foreground)
                                                     .child(media_icon(
                                                         MediaIcon::Play,
@@ -404,6 +398,7 @@ impl BrowserView {
         content_width: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let (songs, songs_loading, song_error, albums, albums_loading, album_error) =
             self.artist.resource.as_ref().map_or_else(
@@ -452,7 +447,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .label("重新加载")
+                        .sized_label("重新加载", sizes.label)
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_songs(cx))),
                 )
                 .into_any_element()
@@ -490,7 +485,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .label("重新加载")
+                        .sized_label("重新加载", sizes.label)
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_albums(false, cx))),
                 )
                 .into_any_element()
@@ -539,7 +534,7 @@ impl BrowserView {
                                                 .justify_between()
                                                 .child(
                                                     div()
-                                                        .text_size(px(24.))
+                                                        .text_size(px(24.) * sizes.title_scale)
                                                         .font_semibold()
                                                         .child("歌曲"),
                                                 )
@@ -584,7 +579,7 @@ impl BrowserView {
                                                 .justify_between()
                                                 .child(
                                                     div()
-                                                        .text_size(px(24.))
+                                                        .text_size(px(24.) * sizes.title_scale)
                                                         .font_semibold()
                                                         .child("专辑"),
                                                 )
@@ -733,7 +728,7 @@ impl BrowserView {
                         .child(
                             Button::new("retry-all-artist-albums")
                                 .outline()
-                                .label("重新加载")
+                                .sized_label("重新加载", text_sizes(cx).label)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.load_artist_albums(has_results, cx);
                                 })),
@@ -751,8 +746,13 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
-        let mut title = h_flex().h(px(36.)).min_w_0().gap_3().text_size(px(24.));
+        let mut title = h_flex()
+            .h(px(36.) * sizes.title_scale)
+            .min_w_0()
+            .gap_3()
+            .text_size(px(24.) * sizes.title_scale);
         if let Some(name) = name {
             title = title
                 .child(self.render_artist_cover(
@@ -866,6 +866,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let (columns, card_width) = card_grid_dimensions(available_width, compact);
         let cover_size = card_width - px(16.);
@@ -902,6 +903,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
+                                    .text_size(sizes.label)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -910,7 +912,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_xs()
+                                    .text_size(sizes.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),

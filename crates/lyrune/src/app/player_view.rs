@@ -17,7 +17,7 @@ use smallvec::SmallVec;
 
 use super::progress_view::{PlaybackProgressView, ProgressInput};
 use super::{LyruneView, PLAYER_BAR_HEIGHT};
-use crate::design::ColorTheme;
+use crate::design::{ButtonLabel as _, ColorTheme, text_sizes};
 use crate::http::CachedImageFile;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::format_duration;
@@ -183,6 +183,7 @@ impl PlayerControlsView {
     }
 
     fn render_quality_selector(&mut self, has_track: bool, cx: &mut Context<Self>) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let active_quality = self.input.active_quality;
         let disabled =
@@ -197,7 +198,7 @@ impl PlayerControlsView {
             .copied()
             .map(|quality| {
                 Button::new(format!("quality-{}", quality.cache_id()))
-                    .label(quality.label())
+                    .sized_label(quality.label(), sizes.label)
                     .ghost()
                     .w_full()
                     .h(px(44.))
@@ -218,16 +219,19 @@ impl PlayerControlsView {
             .child(
                 Button::new("quality-selector")
                     .debug_selector(|| "quality-selector".to_owned())
-                    .label(if pending {
-                        "查询中…"
-                    } else {
-                        active_quality.badge_label()
-                    })
+                    .sized_label(
+                        if pending {
+                            "查询中…"
+                        } else {
+                            active_quality.badge_label()
+                        },
+                        sizes.caption,
+                    )
                     .outline()
                     .w(px(92.))
+                    .px_1()
                     .h(px(34.))
                     .flex_shrink_0()
-                    .text_size(px(11.))
                     .rounded(px(7.))
                     .tooltip("切换音质")
                     .when(self.input.loading, |button| {
@@ -260,7 +264,7 @@ impl PlayerControlsView {
                                 div()
                                     .px_2()
                                     .pb_1()
-                                    .text_xs()
+                                    .text_size(sizes.small)
                                     .font_medium()
                                     .text_color(theme.muted_foreground)
                                     .child("当前歌曲可用音质"),
@@ -304,20 +308,26 @@ impl PlayerControlsView {
                     .child(media_icon(MediaIcon::Queue, icon_foreground, px(19.))),
             )
             .content(move |_, _, cx| {
+                let sizes = text_sizes(cx);
                 let muted = cx.theme().muted_foreground;
                 let header = h_flex()
                     .justify_between()
-                    .child(div().font_semibold().child("播放队列"))
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(rems(sizes.title_scale))
+                            .font_semibold()
+                            .child("播放队列"),
+                    )
+                    .child(
+                        div()
+                            .text_size(sizes.caption)
                             .text_color(muted)
                             .child(format!("{} 首", tracks.len())),
                     );
                 let body = if tracks.is_empty() {
                     div()
                         .p_4()
-                        .text_sm()
+                        .text_size(sizes.label)
                         .text_color(muted)
                         .child("播放队列为空")
                         .into_any_element()
@@ -354,7 +364,7 @@ impl PlayerControlsView {
                                         .child(
                                             div()
                                                 .w(px(28.))
-                                                .text_sm()
+                                                .text_size(sizes.caption)
                                                 .text_color(theme.muted_foreground)
                                                 .child((index + 1).to_string()),
                                         )
@@ -365,20 +375,20 @@ impl PlayerControlsView {
                                                 .child(
                                                     div()
                                                         .truncate()
-                                                        .text_sm()
+                                                        .text_size(sizes.label)
                                                         .child(track.title.clone()),
                                                 )
                                                 .child(
                                                     div()
                                                         .truncate()
-                                                        .text_xs()
+                                                        .text_size(sizes.small)
                                                         .text_color(theme.muted_foreground)
                                                         .child(track.artists.clone()),
                                                 ),
                                         )
                                         .child(
                                             div()
-                                                .text_xs()
+                                                .text_size(sizes.small)
                                                 .text_color(theme.muted_foreground)
                                                 .child(format_duration(track.duration_seconds)),
                                         )
@@ -432,6 +442,7 @@ impl Render for PlayerControlsView {
         {
             self.render_count += 1;
         }
+        let sizes = text_sizes(cx);
         let compact = window.viewport_size().width < px(1120.);
         let narrow = window.viewport_size().width < px(900.);
         let track = self.track.clone();
@@ -529,6 +540,7 @@ impl Render for PlayerControlsView {
         };
         let title = div()
             .id("player-track-title")
+            .text_size(sizes.body)
             .self_start()
             .max_w(metadata_max_width)
             .truncate()
@@ -577,7 +589,7 @@ impl Render for PlayerControlsView {
                     .max_w(metadata_max_width)
                     .min_w_0()
                     .overflow_hidden()
-                    .text_sm()
+                    .text_size(sizes.caption)
                     .children(links)
                     .into_any_element()
             }
@@ -585,7 +597,7 @@ impl Render for PlayerControlsView {
                 .self_start()
                 .max_w(metadata_max_width)
                 .truncate()
-                .text_sm()
+                .text_size(sizes.caption)
                 .text_color(theme.secondary_foreground)
                 .child(track.artists.clone())
                 .into_any_element(),
@@ -593,7 +605,7 @@ impl Render for PlayerControlsView {
                 .self_start()
                 .max_w(metadata_max_width)
                 .truncate()
-                .text_sm()
+                .text_size(sizes.caption)
                 .text_color(theme.secondary_foreground)
                 .child("从播放列表中双击一首歌曲")
                 .into_any_element(),

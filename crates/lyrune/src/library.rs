@@ -21,6 +21,7 @@ use hashbrown::HashMap;
 use lyrune_api::{SearchAlbum, SearchArtist, Track, UserPlaylist, UserPlaylistId};
 use tokio::sync::mpsc;
 
+use crate::design::text_sizes;
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::settings::{LibraryPreferences, LibrarySort};
@@ -177,6 +178,7 @@ impl SearchCardGridDelegate {
         window: &Window,
         cx: &Context<ListState<Self>>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let event_sender = self.event_sender.clone();
         match card {
@@ -208,6 +210,7 @@ impl SearchCardGridDelegate {
                                     .w_full()
                                     .truncate()
                                     .text_center()
+                                    .text_size(sizes.label)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -248,6 +251,7 @@ impl SearchCardGridDelegate {
                                 div()
                                     .w_full()
                                     .truncate()
+                                    .text_size(sizes.label)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -256,7 +260,7 @@ impl SearchCardGridDelegate {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_xs()
+                                    .text_size(sizes.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),
@@ -299,6 +303,7 @@ impl SearchCardGridDelegate {
                                 div()
                                     .w_full()
                                     .truncate()
+                                    .text_size(sizes.label)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -307,7 +312,7 @@ impl SearchCardGridDelegate {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_xs()
+                                    .text_size(sizes.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),
@@ -452,7 +457,7 @@ impl Render for PinPreview {
                     .border_color(theme.primary.opacity(0.25))
                     .bg(theme.popover.blend(theme.primary.opacity(0.08)))
                     .font(self.font.clone())
-                    .text_sm()
+                    .text_size(text_sizes(cx).label)
                     .text_color(theme.popover_foreground)
                     .child(media_icon_hsla(MediaIcon::Pin, theme.primary, px(15.)))
                     .child(div().min_w_0().truncate().child(self.title.clone())),
@@ -797,7 +802,7 @@ impl ListDelegate for PlaylistListDelegate {
             .w_full()
             .pt_6()
             .text_center()
-            .text_sm()
+            .text_size(text_sizes(cx).label)
             .text_color(cx.theme().secondary_foreground)
             .child(message)
     }
@@ -818,6 +823,7 @@ impl ListDelegate for PlaylistListDelegate {
         window: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<Self::Item> {
+        let sizes = text_sizes(cx);
         let row = self.playlist_index(index)?;
         let playlist = self.playlists.get(row)?;
         let selected = self.selected_index == Some(index);
@@ -878,6 +884,7 @@ impl ListDelegate for PlaylistListDelegate {
                         .child(
                             v_flex()
                                 .debug_selector(move || format!("sidebar-playlist-{row}"))
+                                .text_size(sizes.body)
                                 .ml(px(12.))
                                 .mr(if narrow { px(5.) } else { px(7.) })
                                 .min_w_0()
@@ -888,7 +895,7 @@ impl ListDelegate for PlaylistListDelegate {
                                     h_flex()
                                         .w_full()
                                         .gap_1()
-                                        .text_xs()
+                                        .text_size(sizes.small)
                                         .text_color(theme.secondary_foreground)
                                         .when(pinned, |row| {
                                             row.child(media_icon_hsla(
@@ -1099,7 +1106,7 @@ impl TrackTableDelegate {
             return div()
                 .w_full()
                 .truncate()
-                .text_xs()
+                .text_size(text_sizes(cx).small)
                 .text_color(cx.theme().secondary_foreground)
                 .child(track.artists.clone())
                 .into_any_element();
@@ -1140,7 +1147,7 @@ impl TrackTableDelegate {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .text_xs()
+            .text_size(text_sizes(cx).small)
             .children(links)
             .into_any_element()
     }
@@ -1274,6 +1281,7 @@ impl TableDelegate for TrackTableDelegate {
             .child(
                 div()
                     .debug_selector(move || format!("track-table-heading-{col_ix}"))
+                    .text_size(text_sizes(cx).label)
                     .child(content),
             )
     }
@@ -1299,6 +1307,7 @@ impl TableDelegate for TrackTableDelegate {
         window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
+        let sizes = text_sizes(cx);
         let Some(track) = self.tracks.get(row_ix).cloned() else {
             return div().into_any_element();
         };
@@ -1341,6 +1350,7 @@ impl TableDelegate for TrackTableDelegate {
                         .child(
                             div()
                                 .group_hover(group.clone(), |style| style.opacity(0.))
+                                .text_size(sizes.caption)
                                 .child((row_ix + 1).to_string()),
                         )
                         .child(
@@ -1385,6 +1395,7 @@ impl TableDelegate for TrackTableDelegate {
                 });
                 h_flex()
                     .debug_selector(move || format!("track-title-{row_ix}"))
+                    .text_size(sizes.label)
                     .w_full()
                     .h_full()
                     .min_w_0()
@@ -1426,6 +1437,7 @@ impl TableDelegate for TrackTableDelegate {
                 });
                 h_flex()
                     .id(("track-album", row_ix))
+                    .text_size(sizes.label)
                     .w_full()
                     .h_full()
                     .truncate()
@@ -1451,6 +1463,7 @@ impl TableDelegate for TrackTableDelegate {
                 let duration = format_duration(track.duration_seconds);
                 h_flex()
                     .debug_selector(move || format!("track-duration-{row_ix}"))
+                    .text_size(sizes.caption)
                     .w_full()
                     .h_full()
                     .justify_end()

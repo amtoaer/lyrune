@@ -1,8 +1,48 @@
 use std::rc::Rc;
 
-use gpui::{Anchor, App, Font, FontFallbacks, Window, WindowAppearance, font};
-use gpui_component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode};
+use gpui::{
+    Anchor, App, Font, FontFallbacks, Global, ParentElement as _, Rems, SharedString, Styled as _,
+    Window, WindowAppearance, div, font, rems,
+};
+use gpui_component::{Theme, ThemeConfig, ThemeConfigColors, ThemeMode, button::Button};
 use serde::{Deserialize, Serialize};
+
+use crate::settings::UiFontScale;
+
+impl Global for UiFontScale {}
+
+pub(crate) struct TextSizes {
+    pub title_scale: f32,
+    pub body: Rems,
+    pub label: Rems,
+    pub caption: Rems,
+    pub small: Rems,
+}
+
+pub(crate) fn text_sizes(cx: &App) -> TextSizes {
+    let scale = cx.try_global::<UiFontScale>().copied().unwrap_or_default();
+    let body = scale.body as f32 / 100.;
+    let small = scale.small as f32 / 100.;
+    TextSizes {
+        title_scale: scale.title as f32 / 100.,
+        body: rems(body),
+        label: rems(0.875 * body),
+        caption: rems(0.875 * small),
+        small: rems(0.75 * small),
+    }
+}
+
+pub(crate) trait ButtonLabel {
+    fn sized_label(self, label: impl Into<SharedString>, size: Rems) -> Self;
+}
+
+impl ButtonLabel for Button {
+    fn sized_label(self, label: impl Into<SharedString>, size: Rems) -> Self {
+        let label = label.into();
+        self.accessibility_label(label.clone())
+            .child(div().min_w_0().truncate().text_size(size).child(label))
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct AppFonts {

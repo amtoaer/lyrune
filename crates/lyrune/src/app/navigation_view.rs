@@ -14,6 +14,7 @@ use gpui_component::{
 
 use super::{account::Account, preferences::Preferences};
 use crate::{
+    design::{ButtonLabel as _, text_sizes},
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
     library::{LibraryFilter, PinAction, PlaylistListDelegate, SIDEBAR_LIST_MARGIN, sidebar_inset},
@@ -91,6 +92,7 @@ impl NavigationView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let name = self
             .account
@@ -150,6 +152,7 @@ impl NavigationView {
                                         h_flex()
                                             .w_full()
                                             .gap_2()
+                                            .text_size(sizes.label)
                                             .child(media_icon_hsla(
                                                 MediaIcon::Settings,
                                                 theme.secondary_foreground,
@@ -169,7 +172,7 @@ impl NavigationView {
                                     .pt_2()
                                     .child(
                                         Button::new("logout")
-                                            .label("退出登录")
+                                            .sized_label("退出登录", sizes.label)
                                             .outline()
                                             .w_full()
                                             .h(px(44.))
@@ -296,7 +299,7 @@ impl Render for NavigationView {
                             .when(client_decorations, |this| this.w_full())
                             .border_2()
                             .rounded(px(999.))
-                            .text_size(theme.font_size)
+                            .text_size(text_sizes(cx).body)
                             .aria_label("搜索")
                             .prefix(media_icon_hsla(
                                 MediaIcon::Search,
@@ -433,9 +436,15 @@ impl SidebarView {
     fn library_filters(&self, filter: LibraryFilter, window: &Window, cx: &Context<Self>) -> Div {
         use LibraryFilter::*;
 
+        let sizes = text_sizes(cx);
         let theme = cx.theme();
         let narrow = window.viewport_size().width < px(900.);
         let compact = window.viewport_size().width < px(1120.);
+        let label_size = if narrow {
+            sizes.body * 0.75
+        } else {
+            sizes.label
+        };
         let secondary = theme.primary.blend(theme.sidebar.opacity(0.14));
         let chip = |id: &'static str, label: &'static str, value: LibraryFilter| {
             let subfilter = matches!(value, Created | Favorites);
@@ -460,6 +469,9 @@ impl SidebarView {
                 })
                 .h(px(30.))
                 .min_w_0()
+                .when(filter == Playlists && subfilter, |button| {
+                    button.min_w(label_size * 4.)
+                })
                 .rounded_full()
                 .selected(active)
                 .toggled(active)
@@ -469,7 +481,7 @@ impl SidebarView {
                         .bg(if subfilter { secondary } else { theme.primary })
                         .text_color(theme.primary_foreground)
                 })
-                .label(label)
+                .sized_label(label, label_size)
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(LibraryAction::Filter(target))))
         };
         let row = h_flex()
@@ -524,6 +536,7 @@ impl SidebarView {
     }
 
     fn library_controls(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme();
         let inset = sidebar_inset(window);
         let library = self.playlist_list.read(cx).delegate();
@@ -564,6 +577,7 @@ impl SidebarView {
                             .child(
                                 Input::new(&self.search_input)
                                     .small()
+                                    .text_size(sizes.label)
                                     .h(px(30.))
                                     .w_full()
                                     .rounded_full()
@@ -646,7 +660,7 @@ impl SidebarView {
                     .debug_selector(|| "library-title".into())
                     .h_8()
                     .pl_1()
-                    .text_base()
+                    .text_size(rems(sizes.title_scale))
                     .font_semibold()
                     .child("我的音乐库"),
             )
@@ -687,7 +701,12 @@ impl Render for SidebarView {
             .pl(sidebar_inset(window) - px(3.))
             .gap(px(17.))
             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(42.)))
-            .child(div().text_size(px(18.)).font_semibold().child("Lyrune"))
+            .child(
+                div()
+                    .text_size(px(18.) * text_sizes(cx).title_scale)
+                    .font_semibold()
+                    .child("Lyrune"),
+            )
             .when(client_decorations, |logo| self.window_drag_region(logo, cx))
             .when(logo_is_home, |logo| {
                 logo.cursor_pointer()

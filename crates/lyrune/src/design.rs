@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use gpui::{
     Anchor, App, Font, FontFallbacks, Global, ParentElement as _, Rems, SharedString, Styled as _,
@@ -803,6 +803,12 @@ pub(crate) fn apply(
         })
     });
     Theme::change(mode, window, cx);
+    let scrollbar = &mut gpui_base::Theme::global_mut(cx).scrollbar;
+    let motion = scrollbar
+        .motion()
+        .with_idle(Duration::from_millis(500))
+        .with_exit(Duration::from_millis(200));
+    *scrollbar = std::mem::take(scrollbar).with_motion(motion);
     Theme::global_mut(cx).list.active_highlight = false;
     let notification = &mut Theme::global_mut(cx).notification;
     notification.placement = Anchor::BottomCenter;

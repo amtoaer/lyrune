@@ -15,7 +15,7 @@ use gpui_component::{
 
 use super::{account::Account, preferences::Preferences};
 use crate::{
-    design::{ButtonLabel as _, text_sizes},
+    design::{ButtonLabel as _, TEXT_BASE, TEXT_SM, TEXT_XS, text_scale},
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
     library::{LibraryFilter, PinAction, PlaylistListDelegate, sidebar_inset},
@@ -93,7 +93,7 @@ impl NavigationView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let name = self
             .account
@@ -153,7 +153,7 @@ impl NavigationView {
                                         h_flex()
                                             .w_full()
                                             .gap_2()
-                                            .text_size(sizes.label)
+                                            .text_size(TEXT_SM * scale.body)
                                             .child(media_icon_hsla(
                                                 MediaIcon::Settings,
                                                 theme.secondary_foreground,
@@ -173,7 +173,7 @@ impl NavigationView {
                                     .pt_2()
                                     .child(
                                         Button::new("logout")
-                                            .sized_label("退出登录", sizes.label)
+                                            .sized_label("退出登录", TEXT_SM * scale.body)
                                             .outline()
                                             .w_full()
                                             .h(px(44.))
@@ -300,7 +300,7 @@ impl Render for NavigationView {
                             .when(client_decorations, |this| this.w_full())
                             .border_2()
                             .rounded(px(999.))
-                            .text_size(text_sizes(cx).body)
+                            .text_size(TEXT_BASE * text_scale(cx).body)
                             .aria_label("搜索")
                             .prefix(media_icon_hsla(
                                 MediaIcon::Search,
@@ -437,15 +437,11 @@ impl SidebarView {
     fn library_filters(&self, filter: LibraryFilter, window: &Window, cx: &Context<Self>) -> Div {
         use LibraryFilter::*;
 
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme();
         let narrow = window.viewport_size().width < px(900.);
         let compact = window.viewport_size().width < px(1120.);
-        let label_size = if narrow {
-            sizes.body * 0.75
-        } else {
-            sizes.label
-        };
+        let label_size = if narrow { TEXT_XS } else { TEXT_SM } * scale.body;
         let secondary = theme.primary.blend(theme.sidebar.opacity(0.14));
         let chip = |id: &'static str, label: &'static str, value: LibraryFilter| {
             let subfilter = matches!(value, Created | Favorites);
@@ -537,7 +533,7 @@ impl SidebarView {
     }
 
     fn library_controls(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme();
         let inset = sidebar_inset(window);
         let library = self.playlist_list.read(cx).delegate();
@@ -578,7 +574,7 @@ impl SidebarView {
                             .child(
                                 Input::new(&self.search_input)
                                     .small()
-                                    .text_size(sizes.label)
+                                    .text_size(TEXT_SM * scale.body)
                                     .h(px(30.))
                                     .w_full()
                                     .rounded_full()
@@ -661,7 +657,7 @@ impl SidebarView {
                     .debug_selector(|| "library-title".into())
                     .h_8()
                     .pl_1()
-                    .text_size(rems(sizes.title_scale))
+                    .text_size(TEXT_BASE * scale.title)
                     .font_semibold()
                     .child("我的音乐库"),
             )
@@ -704,7 +700,7 @@ impl Render for SidebarView {
             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(42.)))
             .child(
                 div()
-                    .text_size(px(18.) * text_sizes(cx).title_scale)
+                    .text_size(px(18.) * text_scale(cx).title)
                     .font_semibold()
                     .child("Lyrune"),
             )

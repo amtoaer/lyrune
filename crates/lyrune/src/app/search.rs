@@ -24,7 +24,7 @@ use super::navigation::{
 };
 use super::queue::PlaybackQueue;
 use super::{SEARCH_PAGE_SIZE, page_horizontal_padding};
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_SM, text_scale};
 use crate::icons::media_icon_hsla;
 use crate::library::SearchCard;
 use crate::runtime::RUNTIME;
@@ -353,7 +353,7 @@ impl BrowserView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let active_category = self.search.category;
         let tabs = SearchCategory::ALL
@@ -369,7 +369,7 @@ impl BrowserView {
                     .child(
                         h_flex()
                             .gap_2()
-                            .text_size(sizes.label)
+                            .text_size(TEXT_SM * scale.body)
                             .child(media_icon_hsla(
                                 category.icon(),
                                 if selected {
@@ -534,7 +534,7 @@ impl BrowserView {
                                     .outline()
                                     .h(px(44.))
                                     .px_4()
-                                    .sized_label("重新搜索", sizes.label)
+                                    .sized_label("重新搜索", TEXT_SM * scale.body)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let Some(resource) = this.search.resource.clone() else {
                                             return;
@@ -566,7 +566,7 @@ impl BrowserView {
                         .py_2()
                         .rounded(px(9.))
                         .bg(theme.danger.opacity(0.1))
-                        .text_size(sizes.label)
+                        .text_size(TEXT_SM * scale.body)
                         .text_color(theme.danger)
                         .child(search_error.clone().unwrap_or_default()),
                 )

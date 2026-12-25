@@ -19,7 +19,7 @@ use super::{
     CARD_INSET, SECTION_GAP, home_content_width, overview_header, page_horizontal_padding,
     page_top_padding,
 };
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_SM, TEXT_XS, text_scale};
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::library::{CARD_GRID_GAP, playlist_cover};
 use crate::runtime::RUNTIME;
@@ -122,7 +122,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let cover_size = if narrow {
             px(132.)
@@ -171,7 +171,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_size(sizes.label)
+                                    .text_size(TEXT_SM * scale.body)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -180,7 +180,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_size(sizes.small)
+                                    .text_size(TEXT_XS * scale.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),
@@ -223,13 +223,13 @@ impl BrowserView {
                                 .gap_2()
                                 .child(
                                     div()
-                                        .text_size(px(22.) * sizes.title_scale)
+                                        .text_size(px(22.) * scale.title)
                                         .font_semibold()
                                         .child("每日推荐"),
                                 )
                                 .child(
                                     div()
-                                        .text_size(sizes.caption)
+                                        .text_size(TEXT_SM * scale.small)
                                         .text_color(theme.muted_foreground)
                                         .child("为你每天更新"),
                                 ),
@@ -282,14 +282,14 @@ impl BrowserView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_size(px(15.) * sizes.title_scale)
+                                    .text_size(px(15.) * scale.title)
                                     .font_semibold()
                                     .child("专属雷达"),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(sizes.caption)
+                                    .text_size(TEXT_SM * scale.small)
                                     .text_color(theme.muted_foreground)
                                     .child("不断更新的个性推荐"),
                             ),
@@ -322,14 +322,14 @@ impl BrowserView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_size(px(15.) * sizes.title_scale)
+                                    .text_size(px(15.) * scale.title)
                                     .font_semibold()
                                     .child("猜你喜欢"),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(sizes.caption)
+                                    .text_size(TEXT_SM * scale.small)
                                     .text_color(theme.muted_foreground)
                                     .child("持续生成的个性漫游"),
                             ),
@@ -344,7 +344,7 @@ impl BrowserView {
             Button::new("home-charts")
                 .debug_selector(|| "home-charts".into())
                 .ghost()
-                .sized_label("排行榜 ›", sizes.label)
+                .sized_label("排行榜 ›", TEXT_SM * scale.body)
                 .on_click(cx.listener(|this, _, window, cx| this.show_charts(window, cx))),
         );
         let recommendations = div()
@@ -392,7 +392,7 @@ impl BrowserView {
                                     view.child(
                                         div()
                                             .px(CARD_INSET)
-                                            .text_size(sizes.small)
+                                            .text_size(TEXT_XS * scale.small)
                                             .text_color(theme.muted_foreground)
                                             .child(error),
                                     )
@@ -415,7 +415,7 @@ impl BrowserView {
                                         Button::new("retry-home")
                                             .mt_6()
                                             .outline()
-                                            .sized_label("重新加载", sizes.label)
+                                            .sized_label("重新加载", TEXT_SM * scale.body)
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.load_home(cx)),
                                             ),

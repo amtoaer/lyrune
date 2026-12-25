@@ -30,7 +30,7 @@ use super::{
     LIBRARY_CACHE_TTL, PAGE_SIZE, detail_page_header, detail_title_size, page_horizontal_padding,
     unix_timestamp_secs,
 };
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_SM, TEXT_XS, text_scale};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
 use crate::library::{FavoriteTarget, PinAction, playlist_cover};
@@ -745,7 +745,7 @@ impl BrowserView {
         id: &UserPlaylistId,
         cx: &mut Context<Self>,
     ) -> Option<Button> {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let (target, favorite) = self.playlist_list.read(cx).delegate().favorite_state(id)?;
         let theme = cx.theme();
         let loading = self.pending_playlist_favorites.contains(&target);
@@ -775,10 +775,10 @@ impl BrowserView {
                 } else if favorite {
                     button
                         .icon(Icon::new(icon).text_color(theme.primary))
-                        .child(div().text_size(sizes.label).child("关注中"))
+                        .child(div().text_size(TEXT_SM * scale.body).child("关注中"))
                         .tooltip(action)
                 } else {
-                    button.icon(icon).sized_label(action, sizes.label)
+                    button.icon(icon).sized_label(action, TEXT_SM * scale.body)
                 }
             }
             FavoriteTarget::Playlist(_) | FavoriteTarget::Album(_) => button
@@ -1128,7 +1128,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let Some(playlist) = self.playlist.selected.clone() else {
             return div()
@@ -1189,7 +1189,7 @@ impl BrowserView {
             compact,
             narrow,
             playlist_title_is_long(&playlist.title),
-            sizes.title_scale,
+            scale.title,
         );
         let chart_period = matches!(playlist.id, UserPlaylistId::Chart { .. })
             .then(|| self.render_chart_period(&playlist, cx));
@@ -1229,7 +1229,7 @@ impl BrowserView {
                                         .py_1()
                                         .rounded(px(999.))
                                         .bg(theme.muted)
-                                        .text_size(sizes.small)
+                                        .text_size(TEXT_XS * scale.small)
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(match &playlist.id {
@@ -1256,7 +1256,7 @@ impl BrowserView {
                                     .w_full()
                                     .min_w_0()
                                     .gap_2()
-                                    .text_size(sizes.caption)
+                                    .text_size(TEXT_SM * scale.small)
                                     .font_medium()
                                     .when_some(owner_identity, |this, (owner, url)| {
                                         this.child(
@@ -1301,7 +1301,7 @@ impl BrowserView {
                                             .child(
                                                 h_flex()
                                                     .gap_2()
-                                                    .text_size(sizes.label)
+                                                    .text_size(TEXT_SM * scale.body)
                                                     .text_color(theme.primary_foreground)
                                                     .child(media_icon(
                                                         MediaIcon::Play,

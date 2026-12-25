@@ -53,7 +53,7 @@ use self::{
     progress_view::{EDGE_TIME_LABEL_OFFSET, PlaybackProgressView, SeekTo},
     settings::SettingsAction,
 };
-use crate::design::{AppFonts, text_sizes};
+use crate::design::{AppFonts, TEXT_BASE, text_scale};
 use crate::http::CachedImageCache;
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
@@ -132,7 +132,7 @@ fn page_top_padding(narrow: bool) -> Pixels {
 fn section_header(title: impl IntoElement, narrow: bool, cx: &App) -> Div {
     h_flex().w_full().min_h_8().justify_between().child(
         div()
-            .text_size(if narrow { px(22.) } else { px(24.) } * text_sizes(cx).title_scale)
+            .text_size(if narrow { px(22.) } else { px(24.) } * text_scale(cx).title)
             .font_semibold()
             .child(title),
     )
@@ -1074,7 +1074,7 @@ impl LyruneView {
             .size_full()
             .image_cache(self.image_cache.clone())
             .font(self.preferences.read(cx).fonts.ui.clone())
-            .text_size(text_sizes(cx).body)
+            .text_size(TEXT_BASE * text_scale(cx).body)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(if self.cover_backdrop_fully_expanded {

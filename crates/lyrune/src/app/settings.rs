@@ -24,7 +24,7 @@ use super::{
     LyruneView, bind_shortcuts, home_content_width, page_horizontal_padding, page_top_padding,
     section_header,
 };
-use crate::design::{self, ButtonLabel as _, ColorTheme, text_sizes};
+use crate::design::{self, ButtonLabel as _, ColorTheme, TEXT_BASE, TEXT_SM, TEXT_XS, text_scale};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
     AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricTransition, LyricTransitionCurve,
@@ -746,7 +746,7 @@ impl SettingsPage {
 
 fn heading(icon: MediaIcon, title: &'static str, cx: &App) -> Div {
     h_flex()
-        .text_size(rems(text_sizes(cx).title_scale))
+        .text_size(TEXT_BASE * text_scale(cx).title)
         .gap_2()
         .font_semibold()
         .child(tinted_media_icon(
@@ -759,7 +759,7 @@ fn heading(icon: MediaIcon, title: &'static str, cx: &App) -> Div {
 
 fn hint(text: impl IntoElement, cx: &App) -> Div {
     div()
-        .text_size(text_sizes(cx).small)
+        .text_size(TEXT_XS * text_scale(cx).small)
         .text_color(cx.theme().secondary_foreground)
         .child(text)
 }
@@ -790,14 +790,14 @@ fn number_setting(
     unit: &'static str,
     cx: &App,
 ) -> Div {
-    let sizes = text_sizes(cx);
+    let scale = text_scale(cx);
     let control = NumberInput::new(input)
         .accessibility_label(label)
         .size_full()
         .suffix(
             div()
                 .pr_2()
-                .text_size(sizes.label)
+                .text_size(TEXT_SM * scale.body)
                 .text_color(cx.theme().secondary_foreground)
                 .child(unit),
         );
@@ -805,7 +805,7 @@ fn number_setting(
         .min_w_0()
         .justify_between()
         .gap_2()
-        .text_size(sizes.label)
+        .text_size(TEXT_SM * scale.body)
         .child(label)
         .child(
             div()
@@ -866,7 +866,7 @@ fn segment(id: impl Into<ElementId>, selected: bool, cx: &App) -> Button {
 
 impl SettingsPage {
     fn render_appearance(&self, compact: bool, cx: &Context<Self>) -> Div {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let settings = &self.preferences.read(cx).settings;
         let modes = ColorThemeMode::ALL.map(|mode| {
             let selected = settings.color_theme_mode == mode;
@@ -900,7 +900,7 @@ impl SettingsPage {
                         )
                         .child(
                             h_flex()
-                                .text_size(sizes.label)
+                                .text_size(TEXT_SM * scale.body)
                                 .gap_1p5()
                                 .child(tinted_media_icon(icon, tint, px(15.)))
                                 .child(label),
@@ -925,7 +925,7 @@ impl SettingsPage {
                         .child(
                             div()
                                 .min_w_0()
-                                .text_size(sizes.label)
+                                .text_size(TEXT_SM * scale.body)
                                 .text_ellipsis()
                                 .child(selected.label()),
                         ),
@@ -945,7 +945,7 @@ impl SettingsPage {
         };
         let tray = segments(cx).children(TrayIconStyle::ALL.map(|style| {
             segment(style.id(), settings.tray_icon_style == style, cx)
-                .sized_label(style.label(), sizes.label)
+                .sized_label(style.label(), TEXT_SM * scale.body)
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::TrayIcon(style))))
         }));
         let frame =
@@ -955,14 +955,14 @@ impl SettingsPage {
                     settings.window_decoration == decoration,
                     cx,
                 )
-                .sized_label(decoration.label(), sizes.label)
+                .sized_label(decoration.label(), TEXT_SM * scale.body)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(SettingsAction::WindowDecoration(decoration))
                 }))
             }));
         let home = segments(cx).children(HomeEntry::ALL.map(|entry| {
             segment(entry.id(), settings.home_entry == entry, cx)
-                .sized_label(entry.label(), sizes.label)
+                .sized_label(entry.label(), TEXT_SM * scale.body)
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::HomeEntry(entry))))
         }));
         let inputs = &self.settings_inputs;
@@ -973,7 +973,7 @@ impl SettingsPage {
         ]
         .map(|(label, input)| {
             let input = Input::new(input)
-                .text_size(sizes.label)
+                .text_size(TEXT_SM * scale.body)
                 .w_full()
                 .h(px(38.))
                 .aria_label(label);
@@ -1022,7 +1022,7 @@ impl SettingsPage {
                                 Button::new("reset-ui-font-scale")
                                     .debug_selector(|| "reset-ui-font-scale".into())
                                     .ghost()
-                                    .sized_label("恢复默认字号", sizes.label)
+                                    .sized_label("恢复默认字号", TEXT_SM * scale.body)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.set_ui_font_scale(UiFontScale::default(), window, cx)
                                     })),
@@ -1051,7 +1051,7 @@ impl SettingsPage {
                             .gap_2()
                             .child(
                                 Button::new("reset-font-settings")
-                                    .sized_label("恢复默认", sizes.label)
+                                    .sized_label("恢复默认", TEXT_SM * scale.body)
                                     .outline()
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.reset_font_inputs(window, cx)
@@ -1059,7 +1059,7 @@ impl SettingsPage {
                             )
                             .child(
                                 Button::new("apply-font-settings")
-                                    .sized_label("应用字体", sizes.label)
+                                    .sized_label("应用字体", TEXT_SM * scale.body)
                                     .primary()
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.apply_font_settings(window, cx)
@@ -1070,7 +1070,7 @@ impl SettingsPage {
     }
 
     fn render_playback(&self, narrow: bool, cx: &Context<Self>) -> Div {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let settings = &self.preferences.read(cx).settings;
         let choices = Quality::ALL.map(|quality| {
             let selected = quality == settings.playback_quality;
@@ -1095,7 +1095,7 @@ impl SettingsPage {
             .child(
                 content
                     .gap_2()
-                    .text_size(sizes.label)
+                    .text_size(TEXT_SM * scale.body)
                     .child(visuals::waveform(quality, tint))
                     .child(quality.label()),
             )
@@ -1124,7 +1124,7 @@ impl SettingsPage {
                 h_flex()
                     .justify_between()
                     .h(px(38.))
-                    .text_size(sizes.label)
+                    .text_size(TEXT_SM * scale.body)
                     .child("同步至 QQ 音乐")
                     .child(
                         div()
@@ -1162,7 +1162,7 @@ impl SettingsPage {
     }
 
     fn render_lyrics(&self, cx: &Context<Self>) -> Div {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let inputs = &self.settings_inputs;
         let selected = self.preferences.read(cx).settings.lyric_transition;
         let styles = [
@@ -1187,7 +1187,12 @@ impl SettingsPage {
                         .child(
                             v_flex()
                                 .gap_1()
-                                .child(div().text_size(sizes.label).font_medium().child(label))
+                                .child(
+                                    div()
+                                        .text_size(TEXT_SM * scale.body)
+                                        .font_medium()
+                                        .child(label),
+                                )
                                 .child(hint(detail, cx)),
                         ),
                 )
@@ -1215,7 +1220,7 @@ impl SettingsPage {
                 .px_1()
                 .debug_selector(move || label.into())
                 .child(visuals::curve(curve, tint))
-                .child(div().text_size(sizes.label).child(label))
+                .child(div().text_size(TEXT_SM * scale.body).child(label))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let mut transition = this.preferences.read(cx).settings.lyric_transition;
                     transition.curve = curve;
@@ -1257,7 +1262,7 @@ impl SettingsPage {
                         h_flex()
                             .gap_4()
                             .pt_1()
-                            .text_size(sizes.label)
+                            .text_size(TEXT_SM * scale.body)
                             .child("时长")
                             .child(
                                 div().flex_1().min_w_0().child(
@@ -1281,7 +1286,7 @@ impl SettingsPage {
     }
 
     fn render_performance(&self, cx: &Context<Self>) -> Div {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let settings = &self.preferences.read(cx).settings;
         let rate_row = |icon,
                         label: &'static str,
@@ -1310,7 +1315,7 @@ impl SettingsPage {
                         v_flex()
                             .items_center()
                             .gap_0p5()
-                            .text_size(sizes.small)
+                            .text_size(TEXT_XS * scale.small)
                             .child(visuals::cadence(rate, tint))
                             .child(rate.label()),
                     )
@@ -1322,7 +1327,7 @@ impl SettingsPage {
                 .child(
                     h_flex()
                         .gap_2()
-                        .text_size(sizes.label)
+                        .text_size(TEXT_SM * scale.body)
                         .child(tinted_media_icon(
                             icon,
                             cx.theme().secondary_foreground,
@@ -1397,7 +1402,7 @@ impl SettingsPage {
     }
 
     fn render_other(&self, cx: &Context<Self>) -> Div {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let settings = &self.preferences.read(cx).settings;
         let checking = *self.update_check_in_progress.read(cx);
         let shortcut_group = |title: &'static str, actions: &[ShortcutAction]| {
@@ -1457,7 +1462,12 @@ impl SettingsPage {
                         })
                         .debug_selector(move || action.label().to_owned())
                         .accessibility_label(format!("{}：{}", action.label(), label))
-                        .child(div().truncate().text_size(sizes.label).child(label))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(TEXT_SM * scale.body)
+                                .child(label),
+                        )
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.toggle_shortcut_recording(action, window, cx)
                         }));
@@ -1479,14 +1489,14 @@ impl SettingsPage {
                                 })
                                 .child(
                                     div()
-                                        .text_size(sizes.label)
+                                        .text_size(TEXT_SM * scale.body)
                                         .line_height(px(18.))
                                         .child(action.label()),
                                 )
                                 .when_some(error, |this, error| {
                                     this.child(
                                         div()
-                                            .text_size(sizes.small)
+                                            .text_size(TEXT_XS * scale.small)
                                             .line_height(px(15.))
                                             .text_color(cx.theme().danger)
                                             .child(error),
@@ -1550,7 +1560,7 @@ impl SettingsPage {
                             .child(
                                 h_flex()
                                     .gap_3()
-                                    .text_size(sizes.label)
+                                    .text_size(TEXT_SM * scale.body)
                                     .child("启动时自动检查更新")
                                     .child(
                                         Switch::new("check-updates-on-startup")
@@ -1570,7 +1580,7 @@ impl SettingsPage {
                                         } else {
                                             "立即检查更新"
                                         },
-                                        sizes.label,
+                                        TEXT_SM * scale.body,
                                     )
                                     .disabled(checking)
                                     .on_click(cx.listener(|_, _, _, cx| {
@@ -1590,7 +1600,7 @@ impl Render for SettingsPage {
         }
         let compact = window.viewport_size().width < px(1120.);
         let narrow = window.viewport_size().width < px(900.);
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let tab = self.tab;
         let content = match tab {
             SettingsTab::Appearance => self.render_appearance(compact, cx),
@@ -1622,7 +1632,11 @@ impl Render for SettingsPage {
                                     .children(SettingsTab::ALL.map(|tab| {
                                         Tab::new()
                                             .aria_label(tab.label())
-                                            .child(div().text_size(sizes.label).child(tab.label()))
+                                            .child(
+                                                div()
+                                                    .text_size(TEXT_SM * scale.body)
+                                                    .child(tab.label()),
+                                            )
                                             .debug_selector(move || tab.label().into())
                                             .on_click(cx.listener(
                                                 move |this, event: &ClickEvent, window, cx| {

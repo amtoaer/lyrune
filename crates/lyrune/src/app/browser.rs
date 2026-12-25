@@ -913,10 +913,9 @@ mod tests {
         for width in [1280., 1000., 850.] {
             cx.simulate_resize(size(px(width), px(760.)));
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            assert_eq!(
-                cx.debug_bounds("library-playlists").unwrap().top(),
-                cx.debug_bounds("home-recommendations").unwrap().top()
-            );
+            let title = cx.debug_bounds("library-title").unwrap();
+            assert!(cx.debug_bounds("sidebar-logo").unwrap().bottom() < title.top());
+            assert!(title.bottom() < cx.debug_bounds("library-playlists").unwrap().top());
         }
         let click = |id: &'static str, cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -1309,7 +1308,9 @@ mod tests {
             cx.notify();
             resources
         });
-        cx.update(|window, cx| browser.update(cx, |browser, cx| browser.show_charts(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let charts = cx.debug_bounds("home-charts").unwrap();
+        cx.simulate_click(charts.center(), Modifiers::none());
         for (width, height) in [(850., 600.), (1440., 1500.)] {
             cx.simulate_resize(size(px(width), px(height)));
             cx.update(|window, cx| window.draw(cx).clear(cx));

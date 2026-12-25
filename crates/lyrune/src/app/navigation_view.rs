@@ -12,7 +12,7 @@ use gpui_component::{
     v_flex,
 };
 
-use super::{account::Account, page_top_padding, preferences::Preferences};
+use super::{account::Account, preferences::Preferences};
 use crate::{
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
@@ -631,7 +631,7 @@ impl SidebarView {
                                 px(16.),
                             )),
                     )
-                    .dropdown_menu(move |menu, window, _| {
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, _| {
                         [LibrarySort::Recent, LibrarySort::Name].into_iter().fold(
                             menu,
                             |menu, value| {
@@ -654,6 +654,15 @@ impl SidebarView {
             .px(sidebar_inset(window) - px(4.))
             .gap_2()
             .pb_1()
+            .child(
+                h_flex()
+                    .debug_selector(|| "library-title".into())
+                    .h_8()
+                    .pl_1()
+                    .text_base()
+                    .font_semibold()
+                    .child("我的音乐库"),
+            )
             .child(self.library_filters(library.filter, window, cx))
             .child(toolbar)
     }
@@ -687,7 +696,7 @@ impl Render for SidebarView {
             .refine_style(&NavigationView::layout(narrow))
             .id("window-drag-logo")
             .debug_selector(|| "sidebar-logo".into())
-            .mb(page_top_padding(narrow))
+            .mb(if narrow { px(8.) } else { px(12.) })
             .pl(sidebar_inset(window) - px(3.))
             .gap(px(17.))
             .child(lyrune_icon(self.preferences.read(cx).color_theme, px(42.)))

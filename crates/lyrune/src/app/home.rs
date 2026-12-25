@@ -330,13 +330,13 @@ impl BrowserView {
                                 .max_w(grid_width)
                                 .child(
                                     v_flex()
-                                        .debug_selector(|| "home-recommendations".into())
                                         .w_full()
                                         .mb_6()
                                         .gap_3()
                                         .child(
                                             section_header("智能推荐", narrow).px_2().child(
                                                 Button::new("home-charts")
+                                                    .debug_selector(|| "home-charts".into())
                                                     .ghost()
                                                     .label("排行榜 ›")
                                                     .on_click(cx.listener(

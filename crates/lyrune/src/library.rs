@@ -915,7 +915,19 @@ impl ListDelegate for PlaylistListDelegate {
                         .when(draggable, |item| {
                             let target = id.clone();
                             let font = window.text_style().font();
-                            item.cursor_grab()
+                            let indicator = div().absolute().inset_0().border_color(theme.primary);
+                            item.cursor_default()
+                                .child(indicator.drag_over::<DraggedPin>(
+                                    move |style, drag, _, _| {
+                                        if drag.row < index.row {
+                                            style.border_b_2()
+                                        } else if drag.row > index.row {
+                                            style.border_t_2()
+                                        } else {
+                                            style
+                                        }
+                                    },
+                                ))
                                 .on_drag(
                                     DraggedPin {
                                         id: id.clone(),
@@ -929,16 +941,6 @@ impl ListDelegate for PlaylistListDelegate {
                                         })
                                     },
                                 )
-                                .drag_over::<DraggedPin>(move |style, drag, _, cx| {
-                                    let style = style.border_color(cx.theme().primary);
-                                    if drag.row < index.row {
-                                        style.border_b_2()
-                                    } else if drag.row > index.row {
-                                        style.border_t_2()
-                                    } else {
-                                        style
-                                    }
-                                })
                                 .on_drop(cx.listener(move |_, drag: &DraggedPin, _, cx| {
                                     if drag.id != target {
                                         cx.emit(PinAction::Move {

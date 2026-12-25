@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, IndexPath, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     table::DataTable,
@@ -744,16 +744,49 @@ impl BrowserView {
         cx: &mut Context<Self>,
     ) -> Option<Button> {
         let (target, favorite) = self.playlist_list.read(cx).delegate().favorite_state(id)?;
-        Some(
-            Button::new("favorite-playlist")
-                .outline()
-                .rounded(px(999.))
-                .h(px(44.))
-                .px_4()
-                .label(target.action(!favorite))
-                .loading(self.pending_playlist_favorites.contains(&target))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_playlist_favorite(cx))),
-        )
+        let theme = cx.theme();
+        let loading = self.pending_playlist_favorites.contains(&target);
+        let action = target.action(!favorite);
+        let icon = if favorite {
+            IconName::Check
+        } else {
+            IconName::Plus
+        };
+        let button = Button::new("favorite-playlist")
+            .outline()
+            .rounded(px(999.))
+            .h(px(36.))
+            .p_0()
+            .bg(theme.transparent)
+            .border_color(theme.secondary_foreground.opacity(0.55))
+            .accessibility_label(target.action(true))
+            .toggled(favorite)
+            .loading(loading)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_playlist_favorite(cx)));
+
+        Some(match target {
+            FavoriteTarget::Artist(_) => {
+                let button = button.w(rems(6.5));
+                if loading {
+                    button
+                } else if favorite {
+                    button
+                        .icon(Icon::new(icon).text_color(theme.primary))
+                        .label("关注中")
+                        .tooltip(action)
+                } else {
+                    button.icon(icon).label(action)
+                }
+            }
+            FavoriteTarget::Playlist(_) | FavoriteTarget::Album(_) => button
+                .large()
+                .w(px(36.))
+                .icon(icon)
+                .tooltip(action)
+                .when(favorite, |button| {
+                    button.primary().border_color(theme.primary)
+                }),
+        })
     }
 
     fn toggle_playlist_favorite(&mut self, cx: &mut Context<Self>) {

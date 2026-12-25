@@ -9,6 +9,7 @@ use gpui_component::{
     input::{Escape, Input, InputEvent, InputState},
     list::{List, ListEvent, ListState},
     menu::{DropdownMenu as _, PopupMenuItem},
+    scroll::Scrollbar,
     v_flex,
 };
 
@@ -17,7 +18,7 @@ use crate::{
     design::{ButtonLabel as _, text_sizes},
     http::cached_image_source,
     icons::{MediaIcon, lyrune_icon, media_icon_hsla},
-    library::{LibraryFilter, PinAction, PlaylistListDelegate, SIDEBAR_LIST_MARGIN, sidebar_inset},
+    library::{LibraryFilter, PinAction, PlaylistListDelegate, sidebar_inset},
     settings::{HomeEntry, LibrarySort},
 };
 
@@ -720,12 +721,11 @@ impl Render for SidebarView {
             .child(logo)
             .child(self.library_controls(window, cx))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .px(SIDEBAR_LIST_MARGIN)
-                    .pb_3()
-                    .child(List::new(&self.playlist_list).size_full()),
+                div().flex_1().min_h_0().pb_3().child(
+                    List::new(&self.playlist_list)
+                        .size_full()
+                        .px(Scrollbar::width()),
+                ),
             )
             .into_any_element()
     }

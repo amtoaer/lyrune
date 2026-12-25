@@ -845,8 +845,6 @@ mod tests {
         use gpui_component::{IndexPath, scroll::Scrollbar};
         use lyrune_api::{UserPlaylist, UserPlaylistId};
 
-        use crate::library::SIDEBAR_LIST_MARGIN;
-
         cx.update(gpui_component::init);
         let (host, cx) = cx.add_window_view(|window, cx| TestBrowser {
             browser: new_browser(window, cx),
@@ -898,9 +896,17 @@ mod tests {
             cx.simulate_click(bounds.center(), Modifiers::none());
             cx.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(cx.debug_bounds(title), Some(bounds));
+            let highlight = cx.debug_bounds("sidebar-selection-background").unwrap();
             let indicator = cx.debug_bounds("sidebar-selection").unwrap();
-            let list_right = cx.debug_bounds("sidebar-logo").unwrap().right() - SIDEBAR_LIST_MARGIN;
-            assert!(indicator.right() <= list_right - Scrollbar::width());
+            let sidebar = cx.debug_bounds("sidebar-logo").unwrap();
+            let list_right = list.read_with(cx, |list, _| list.scroll_handle().bounds().right());
+            assert_eq!(list_right, sidebar.right());
+            assert_eq!(
+                highlight.left() - sidebar.left(),
+                sidebar.right() - highlight.right()
+            );
+            assert_eq!(highlight.right(), list_right - Scrollbar::width());
+            assert_eq!(indicator.right(), highlight.right() - px(8.));
             browser.read_with(cx, |browser, _| {
                 assert_eq!(browser.playlist.selected.as_ref().unwrap().id, favorite.id);
             });

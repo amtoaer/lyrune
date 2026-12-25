@@ -407,8 +407,6 @@ impl ListDelegate for SearchCardGridDelegate {
     }
 }
 
-pub const SIDEBAR_LIST_MARGIN: Pixels = px(8.);
-
 pub fn sidebar_inset(window: &Window) -> Pixels {
     if window.viewport_size().width < px(900.) {
         px(20.)
@@ -873,11 +871,12 @@ impl ListDelegate for PlaylistListDelegate {
                         .w_full()
                         .h(px(60.))
                         .min_w_0()
-                        .pl(sidebar_inset(window) - SIDEBAR_LIST_MARGIN)
-                        .pr(Scrollbar::width())
+                        .pl(sidebar_inset(window) - Scrollbar::width())
+                        .pr(px(8.))
                         .rounded(px(9.))
                         .when(selected, |item| {
-                            item.bg(theme.sidebar.blend(theme.primary.opacity(0.16)))
+                            item.debug_selector(|| "sidebar-selection-background".into())
+                                .bg(theme.sidebar.blend(theme.primary.opacity(0.16)))
                                 .text_color(theme.foreground.blend(theme.primary.opacity(0.55)))
                         })
                         .child(cover)

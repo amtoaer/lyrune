@@ -13,6 +13,7 @@ use lyrune_lyrics::{LyricLine, ParsedLyrics};
 
 use super::PLAYER_BAR_HEIGHT;
 use super::animation::frame_is_due;
+use crate::design::text_sizes;
 use crate::http::{BlurredCoverStyle, blurred_cover_image};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
@@ -1233,6 +1234,7 @@ impl LyricsView {
             sung: cx.theme().primary,
         };
         let message = |title: &str, detail: Option<String>| {
+            let sizes = text_sizes(cx);
             v_flex()
                 .absolute()
                 .top(relative(0.44))
@@ -1242,7 +1244,7 @@ impl LyricsView {
                 .text_color(colors.body)
                 .child(
                     div()
-                        .text_size(if narrow { px(24.) } else { px(28.) })
+                        .text_size(if narrow { px(24.) } else { px(28.) } * sizes.title_scale)
                         .font_semibold()
                         .child(title.to_owned()),
                 )
@@ -1250,7 +1252,7 @@ impl LyricsView {
                     message.child(
                         div()
                             .line_clamp(2)
-                            .text_base()
+                            .text_size(sizes.body)
                             .text_color(colors.secondary)
                             .child(detail),
                     )

@@ -16,6 +16,7 @@ use lyrune_api::{RecommendationKind, UserPlaylist, UserPlaylistId};
 
 use super::browser::BrowserView;
 use super::{home_content_width, page_horizontal_padding, page_top_padding, section_header};
+use crate::design::{ButtonLabel as _, text_sizes};
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::library::playlist_cover;
 use crate::runtime::RUNTIME;
@@ -118,6 +119,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let cover_size = if narrow {
             px(132.)
@@ -160,6 +162,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
+                                    .text_size(sizes.label)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -168,7 +171,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_xs()
+                                    .text_size(sizes.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),
@@ -208,10 +211,15 @@ impl BrowserView {
                                 .min_w_0()
                                 .items_start()
                                 .gap_2()
-                                .child(div().text_size(px(22.)).font_semibold().child("每日推荐"))
                                 .child(
                                     div()
-                                        .text_sm()
+                                        .text_size(px(22.) * sizes.title_scale)
+                                        .font_semibold()
+                                        .child("每日推荐"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(sizes.caption)
                                         .text_color(theme.muted_foreground)
                                         .child("为你每天更新"),
                                 ),
@@ -262,11 +270,16 @@ impl BrowserView {
                             .min_w_0()
                             .items_start()
                             .gap_1()
-                            .child(div().text_size(px(15.)).font_semibold().child("专属雷达"))
+                            .child(
+                                div()
+                                    .text_size(px(15.) * sizes.title_scale)
+                                    .font_semibold()
+                                    .child("专属雷达"),
+                            )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_sm()
+                                    .text_size(sizes.caption)
                                     .text_color(theme.muted_foreground)
                                     .child("不断更新的个性推荐"),
                             ),
@@ -296,11 +309,16 @@ impl BrowserView {
                             .min_w_0()
                             .items_start()
                             .gap_1()
-                            .child(div().text_size(px(15.)).font_semibold().child("猜你喜欢"))
+                            .child(
+                                div()
+                                    .text_size(px(15.) * sizes.title_scale)
+                                    .font_semibold()
+                                    .child("猜你喜欢"),
+                            )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_sm()
+                                    .text_size(sizes.caption)
                                     .text_color(theme.muted_foreground)
                                     .child("持续生成的个性漫游"),
                             ),
@@ -334,11 +352,11 @@ impl BrowserView {
                                         .mb_6()
                                         .gap_3()
                                         .child(
-                                            section_header("智能推荐", narrow).px_2().child(
+                                            section_header("智能推荐", narrow, cx).px_2().child(
                                                 Button::new("home-charts")
                                                     .debug_selector(|| "home-charts".into())
                                                     .ghost()
-                                                    .label("排行榜 ›")
+                                                    .sized_label("排行榜 ›", sizes.label)
                                                     .on_click(cx.listener(
                                                         |this, _, window, cx| {
                                                             this.show_charts(window, cx)
@@ -371,11 +389,11 @@ impl BrowserView {
                                     v_flex()
                                         .w_full()
                                         .px_2()
-                                        .child(section_header("今日歌单", narrow))
+                                        .child(section_header("今日歌单", narrow, cx))
                                         .when_some(self.home.error.clone(), |header, error| {
                                             header.child(
                                                 div()
-                                                    .text_xs()
+                                                    .text_size(sizes.small)
                                                     .text_color(theme.muted_foreground)
                                                     .child(error),
                                             )
@@ -400,7 +418,7 @@ impl BrowserView {
                                         Button::new("retry-home")
                                             .mt_6()
                                             .outline()
-                                            .label("重新加载")
+                                            .sized_label("重新加载", sizes.label)
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.load_home(cx)),
                                             ),

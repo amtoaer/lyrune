@@ -53,7 +53,7 @@ use self::{
     progress_view::{EDGE_TIME_LABEL_OFFSET, PlaybackProgressView, SeekTo},
     settings::SettingsAction,
 };
-use crate::design::AppFonts;
+use crate::design::{AppFonts, text_sizes};
 use crate::http::CachedImageCache;
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
@@ -129,12 +129,26 @@ fn page_top_padding(narrow: bool) -> Pixels {
     if narrow { px(22.) } else { px(26.) }
 }
 
-fn section_header(title: impl IntoElement, narrow: bool) -> Div {
+fn section_header(title: impl IntoElement, narrow: bool, cx: &App) -> Div {
     h_flex().w_full().min_h_8().justify_between().child(
         div()
-            .text_size(if narrow { px(22.) } else { px(24.) })
+            .text_size(if narrow { px(22.) } else { px(24.) } * text_sizes(cx).title_scale)
             .font_semibold()
             .child(title),
+    )
+}
+
+fn detail_title_size(compact: bool, narrow: bool, long: bool, scale: f32) -> (Pixels, Pixels) {
+    let (normal, reduced, height) = if narrow {
+        (28., 22., 36.)
+    } else if compact {
+        (34., 28., 44.)
+    } else {
+        (44., 36., 56.)
+    };
+    (
+        px(if long { reduced } else { normal }) * scale,
+        px(height) * scale,
     )
 }
 
@@ -1055,6 +1069,7 @@ impl LyruneView {
             .size_full()
             .image_cache(self.image_cache.clone())
             .font(self.preferences.read(cx).fonts.ui.clone())
+            .text_size(text_sizes(cx).body)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(if self.cover_backdrop_fully_expanded {

@@ -27,8 +27,10 @@ use super::navigation::{
 };
 use super::navigation_view::LibraryAction;
 use super::{
-    LIBRARY_CACHE_TTL, PAGE_SIZE, detail_page_header, page_horizontal_padding, unix_timestamp_secs,
+    LIBRARY_CACHE_TTL, PAGE_SIZE, detail_page_header, detail_title_size, page_horizontal_padding,
+    unix_timestamp_secs,
 };
+use crate::design::{ButtonLabel as _, text_sizes};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon};
 use crate::library::{FavoriteTarget, PinAction, playlist_cover};
@@ -743,6 +745,7 @@ impl BrowserView {
         id: &UserPlaylistId,
         cx: &mut Context<Self>,
     ) -> Option<Button> {
+        let sizes = text_sizes(cx);
         let (target, favorite) = self.playlist_list.read(cx).delegate().favorite_state(id)?;
         let theme = cx.theme();
         let loading = self.pending_playlist_favorites.contains(&target);
@@ -772,10 +775,10 @@ impl BrowserView {
                 } else if favorite {
                     button
                         .icon(Icon::new(icon).text_color(theme.primary))
-                        .label("关注中")
+                        .child(div().text_size(sizes.label).child("关注中"))
                         .tooltip(action)
                 } else {
-                    button.icon(icon).label(action)
+                    button.icon(icon).sized_label(action, sizes.label)
                 }
             }
             FavoriteTarget::Playlist(_) | FavoriteTarget::Album(_) => button
@@ -1125,6 +1128,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let sizes = text_sizes(cx);
         let theme = cx.theme().clone();
         let Some(playlist) = self.playlist.selected.clone() else {
             return div()
@@ -1181,28 +1185,12 @@ impl BrowserView {
         let owner_identity = owner.zip(owner_avatar_url);
         let has_tracks = !self.track_table.read(cx).delegate().tracks().is_empty();
         let favorite_button = self.favorite_button(&playlist.id, cx);
-        let title_size = if playlist_title_is_long(&playlist.title) {
-            if narrow {
-                px(22.)
-            } else if compact {
-                px(28.)
-            } else {
-                px(36.)
-            }
-        } else if narrow {
-            px(28.)
-        } else if compact {
-            px(34.)
-        } else {
-            px(44.)
-        };
-        let title_line_height = if narrow {
-            px(36.)
-        } else if compact {
-            px(44.)
-        } else {
-            px(56.)
-        };
+        let (title_size, title_line_height) = detail_title_size(
+            compact,
+            narrow,
+            playlist_title_is_long(&playlist.title),
+            sizes.title_scale,
+        );
         let chart_period = matches!(playlist.id, UserPlaylistId::Chart { .. })
             .then(|| self.render_chart_period(&playlist, cx));
         let has_metadata = owner_identity.is_some() || chart_period.is_some();
@@ -1241,7 +1229,7 @@ impl BrowserView {
                                         .py_1()
                                         .rounded(px(999.))
                                         .bg(theme.muted)
-                                        .text_xs()
+                                        .text_size(sizes.small)
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(match &playlist.id {
@@ -1268,7 +1256,7 @@ impl BrowserView {
                                     .w_full()
                                     .min_w_0()
                                     .gap_2()
-                                    .text_sm()
+                                    .text_size(sizes.caption)
                                     .font_medium()
                                     .when_some(owner_identity, |this, (owner, url)| {
                                         this.child(
@@ -1313,6 +1301,7 @@ impl BrowserView {
                                             .child(
                                                 h_flex()
                                                     .gap_2()
+                                                    .text_size(sizes.label)
                                                     .text_color(theme.primary_foreground)
                                                     .child(media_icon(
                                                         MediaIcon::Play,

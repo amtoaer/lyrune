@@ -799,6 +799,47 @@ mod tests {
     }
 
     #[gpui::test]
+    fn test_sidebar_font_scale(cx: &mut TestAppContext) {
+        use crate::settings::UiFontScale;
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            window.set_rem_size(px(14.));
+            TestBrowser {
+                browser: new_browser(window, cx),
+                reveal: 0.,
+                hidden: false,
+            }
+        });
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let preferences = browser.read_with(cx, |browser, _| browser.preferences.clone());
+        let list = browser.read_with(cx, |browser, _| browser.playlist_list.clone());
+        list.update(cx, |list, cx| {
+            list.delegate_mut()
+                .set_playlists(vec![lyrune_api::UserPlaylist::liked()]);
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut text = cx.debug_bounds("sidebar-playlist-0").unwrap();
+        let mut scale = UiFontScale {
+            body: 130,
+            ..UiFontScale::default()
+        };
+        for small in [100, 130] {
+            scale.small = small;
+            cx.update(|window, cx| {
+                preferences.update(cx, |prefs, cx| prefs.set_ui_font_scale(scale, window, cx));
+                window.draw(cx).clear(cx);
+            });
+            let enlarged = cx.debug_bounds("sidebar-playlist-0").unwrap();
+            assert!(enlarged.size.height > text.size.height);
+            assert!(enlarged.size.height <= px(60.));
+            assert_eq!(enlarged.size.width, text.size.width);
+            text = enlarged;
+        }
+    }
+
+    #[gpui::test]
     fn test_sidebar_playlist_navigation(cx: &mut TestAppContext) {
         use gpui::{Modifiers, size};
         use gpui_component::{IndexPath, scroll::Scrollbar};

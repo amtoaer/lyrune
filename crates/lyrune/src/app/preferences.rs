@@ -3,7 +3,7 @@
 use gpui::{App, Context, Window};
 
 use crate::design::{self, AppFonts, ColorTheme};
-use crate::settings::{AppSettings, ColorThemeMode, SettingsWriter};
+use crate::settings::{AppSettings, ColorThemeMode, SettingsWriter, UiFontScale};
 
 pub(super) struct Preferences {
     pub(super) settings: AppSettings,
@@ -13,7 +13,8 @@ pub(super) struct Preferences {
 }
 
 impl Preferences {
-    pub(super) fn new(settings: AppSettings, fonts: AppFonts, cx: &App) -> Self {
+    pub(super) fn new(settings: AppSettings, fonts: AppFonts, cx: &mut App) -> Self {
+        cx.set_global(settings.ui_font_scale);
         Self {
             color_theme: settings.active_color_theme(cx.window_appearance()),
             settings,
@@ -34,6 +35,22 @@ impl Preferences {
             writer.save(&self.settings);
             writer.finish();
         }
+    }
+
+    pub(super) fn set_ui_font_scale(
+        &mut self,
+        scale: UiFontScale,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.ui_font_scale == scale {
+            return;
+        }
+        self.settings.ui_font_scale = scale;
+        cx.set_global(scale);
+        window.refresh();
+        self.save();
+        cx.notify();
     }
 
     pub(super) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {

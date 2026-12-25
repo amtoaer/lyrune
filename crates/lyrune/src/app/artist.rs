@@ -22,7 +22,7 @@ use super::{
     ARTIST_ALBUM_PAGE_SIZE, ARTIST_PAGE_SIZE, CARD_INSET, SECTION_GAP, detail_page_header,
     detail_title_size, overview_header, page_horizontal_padding,
 };
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_SM, TEXT_XS, text_scale};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
 use crate::library::{
@@ -268,7 +268,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let Some(artist) = self.artist.selected.clone() else {
             return div().into_any_element();
@@ -308,7 +308,7 @@ impl BrowserView {
                 });
 
         let (title_size, title_line_height) =
-            detail_title_size(compact, narrow, false, sizes.title_scale);
+            detail_title_size(compact, narrow, false, scale.title);
         detail_page_header(narrow)
             .child(
                 h_flex()
@@ -334,7 +334,7 @@ impl BrowserView {
                                         .py_1()
                                         .rounded(px(999.))
                                         .bg(theme.muted)
-                                        .text_size(sizes.small)
+                                        .text_size(TEXT_XS * scale.small)
                                         .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child("艺人"),
@@ -350,7 +350,7 @@ impl BrowserView {
                             )
                             .child(
                                 div()
-                                    .text_size(sizes.caption)
+                                    .text_size(TEXT_SM * scale.small)
                                     .font_medium()
                                     .text_color(theme.secondary_foreground)
                                     .child(if track_count == 0 {
@@ -374,7 +374,7 @@ impl BrowserView {
                                             .child(
                                                 h_flex()
                                                     .gap_2()
-                                                    .text_size(sizes.label)
+                                                    .text_size(TEXT_SM * scale.body)
                                                     .text_color(theme.primary_foreground)
                                                     .child(media_icon(
                                                         MediaIcon::Play,
@@ -410,7 +410,7 @@ impl BrowserView {
         content_width: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let available_width = content_width - page_horizontal_padding(narrow) * 2.;
         let album_columns =
@@ -463,7 +463,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .sized_label("重新加载", sizes.label)
+                        .sized_label("重新加载", TEXT_SM * scale.body)
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_songs(cx))),
                 )
                 .into_any_element()
@@ -503,7 +503,7 @@ impl BrowserView {
                         .outline()
                         .h(px(40.))
                         .px_4()
-                        .sized_label("重新加载", sizes.label)
+                        .sized_label("重新加载", TEXT_SM * scale.body)
                         .on_click(cx.listener(|this, _, _, cx| this.load_artist_albums(false, cx))),
                 )
                 .into_any_element()
@@ -695,7 +695,7 @@ impl BrowserView {
                         .child(
                             Button::new("retry-all-artist-albums")
                                 .outline()
-                                .sized_label("重新加载", text_sizes(cx).label)
+                                .sized_label("重新加载", TEXT_SM * text_scale(cx).body)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.load_artist_albums(has_results, cx);
                                 })),
@@ -713,13 +713,13 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let mut title = h_flex()
-            .h(px(36.) * sizes.title_scale)
+            .h(px(36.) * scale.title)
             .min_w_0()
             .gap_3()
-            .text_size(px(24.) * sizes.title_scale);
+            .text_size(px(24.) * scale.title);
         if let Some(name) = name {
             title = title
                 .child(self.render_artist_cover(
@@ -833,7 +833,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let card_width = card_width_for_columns(available_width, columns);
         let cover_size = card_width - CARD_INSET * 2.;
@@ -871,7 +871,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_size(sizes.label)
+                                    .text_size(TEXT_SM * scale.body)
                                     .font_medium()
                                     .text_color(theme.foreground)
                                     .child(title),
@@ -880,7 +880,7 @@ impl BrowserView {
                                 div()
                                     .w_full()
                                     .truncate()
-                                    .text_size(sizes.small)
+                                    .text_size(TEXT_XS * scale.small)
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             ),

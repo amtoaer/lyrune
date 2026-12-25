@@ -18,7 +18,7 @@ use lyrune_api::{
 use tokio::sync::mpsc;
 
 use crate::credentials::CredentialStore;
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_BASE, TEXT_SM, text_scale};
 use crate::http::cached_image_source;
 use crate::icons::{MediaIcon, lyrune_icon, media_icon_hsla};
 use crate::runtime::RUNTIME;
@@ -618,7 +618,7 @@ impl LyruneView {
     }
 
     pub(super) fn render_login(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme();
         let account = self.account.read(cx);
         let busy = account.state == AccountState::SigningIn;
@@ -638,12 +638,12 @@ impl LyruneView {
                     h_flex()
                         .w_full()
                         .justify_between()
-                        .text_size(sizes.label)
+                        .text_size(TEXT_SM * scale.body)
                         .text_color(theme.muted_foreground)
                         .child("本机账号")
                         .child(
                             Button::new("qq-detect")
-                                .sized_label("重新检测", sizes.label)
+                                .sized_label("重新检测", TEXT_SM * scale.body)
                                 .ghost()
                                 .small()
                                 .disabled(busy)
@@ -669,7 +669,7 @@ impl LyruneView {
                             this.items_center().justify_center()
                         })
                         .when(accounts.is_empty(), |this| {
-                            this.text_size(sizes.label)
+                            this.text_size(TEXT_SM * scale.body)
                                 .text_color(theme.muted_foreground)
                                 .child("正在检测本机已登录账号…")
                         })
@@ -694,13 +694,15 @@ impl LyruneView {
                                     div()
                                         .max_w_full()
                                         .truncate()
-                                        .text_size(if single { sizes.body } else { sizes.label })
+                                        .text_size(
+                                            if single { TEXT_BASE } else { TEXT_SM } * scale.body,
+                                        )
                                         .font_semibold()
                                         .child(item.nickname.clone()),
                                 )
                                 .child(
                                     div()
-                                        .text_size(sizes.caption)
+                                        .text_size(TEXT_SM * scale.small)
                                         .text_color(theme.muted_foreground)
                                         .child(format!("QQ {uin}")),
                                 );
@@ -771,7 +773,7 @@ impl LyruneView {
                     |this| {
                         this.child(
                             div()
-                                .text_size(sizes.label)
+                                .text_size(TEXT_SM * scale.body)
                                 .text_center()
                                 .text_color(theme.muted_foreground)
                                 .child(account.message.clone()),
@@ -780,7 +782,7 @@ impl LyruneView {
                 )
                 .child(
                     Button::new("qq-authorize")
-                        .sized_label("登录", sizes.label)
+                        .sized_label("登录", TEXT_SM * scale.body)
                         .primary()
                         .w_full()
                         .h(px(40.))
@@ -796,7 +798,7 @@ impl LyruneView {
                 )
                 .child(
                     Button::new("qq-use-qr")
-                        .sized_label("使用 QQ 扫码", sizes.label)
+                        .sized_label("使用 QQ 扫码", TEXT_SM * scale.body)
                         .ghost()
                         .w_full()
                         .h(px(36.))
@@ -858,7 +860,7 @@ impl LyruneView {
                         .justify_center()
                         .text_center()
                         .when(!account.message.is_empty(), |this| {
-                            this.text_size(sizes.label)
+                            this.text_size(TEXT_SM * scale.body)
                                 .text_color(theme.muted_foreground)
                         })
                         .child(if account.message.is_empty() {
@@ -877,7 +879,7 @@ impl LyruneView {
                     |this| {
                         this.child(
                             Button::new("qq-use-quick")
-                                .sized_label("检测本机已登录账号", sizes.label)
+                                .sized_label("检测本机已登录账号", TEXT_SM * scale.body)
                                 .ghost()
                                 .w_full()
                                 .h(px(36.))
@@ -903,7 +905,7 @@ impl LyruneView {
             .size_full()
             .image_cache(self.image_cache.clone())
             .font(self.preferences.read(cx).fonts.ui.clone())
-            .text_size(sizes.body)
+            .text_size(TEXT_BASE * scale.body)
             .items_center()
             .justify_center()
             .bg(theme.background)
@@ -927,13 +929,13 @@ impl LyruneView {
                             .child(
                                 div()
                                     .mt_2()
-                                    .text_size(rems(1.5 * sizes.title_scale))
+                                    .text_size(rems(1.5) * scale.title)
                                     .font_bold()
                                     .child("登录 Lyrune"),
                             )
                             .child(
                                 div()
-                                    .text_size(sizes.body)
+                                    .text_size(TEXT_BASE * scale.body)
                                     .text_color(theme.foreground.opacity(0.8))
                                     .child(match account.login_method {
                                         LoginMethod::MusicApp => "使用 QQ 音乐登录",
@@ -960,7 +962,7 @@ impl LyruneView {
                             .children(alternatives.enumerate().flat_map(
                                 |(index, (id, label, method))| {
                                     let button = Button::new(id)
-                                        .sized_label(label, sizes.label)
+                                        .sized_label(label, TEXT_SM * scale.body)
                                         .ghost()
                                         .small()
                                         .disabled(account.state == AccountState::Restoring)

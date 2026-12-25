@@ -16,7 +16,7 @@ use lyrune_audio::AudioPlayer;
 
 use super::animation::frame_is_due;
 use super::progress_fraction;
-use crate::design::text_sizes;
+use crate::design::{TEXT_XS, text_scale};
 use crate::settings::FrameRate;
 
 const PROGRESS_HEIGHT: Pixels = px(4.);
@@ -388,7 +388,7 @@ impl Render for PlaybackProgressView {
             }))
             .child(control)
             .when_some(hover_fraction, |layer, fraction| {
-                let sizes = text_sizes(cx);
+                let scale = text_scale(cx);
                 let monospace_font = self.input.font.clone();
                 let current_time = format_playback_time(self.position.min(duration));
                 let total_time = format_playback_time(duration);
@@ -407,7 +407,7 @@ impl Render for PlaybackProgressView {
                     .shadow_md()
                     .when(hover_visible, |tooltip| tooltip.occlude())
                     .font(monospace_font.clone())
-                    .text_size(sizes.small)
+                    .text_size(TEXT_XS * scale.small)
                     .font_medium()
                     .text_color(primary)
                     .child(format_playback_time(duration.mul_f32(fraction)));
@@ -434,7 +434,7 @@ impl Render for PlaybackProgressView {
                                 .w(px(64.))
                                 .text_center()
                                 .font(monospace_font.clone())
-                                .text_size(sizes.small)
+                                .text_size(TEXT_XS * scale.small)
                                 .text_color(edge_time_color)
                                 .child(current_time),
                         )
@@ -446,7 +446,7 @@ impl Render for PlaybackProgressView {
                                 .w(px(64.))
                                 .text_center()
                                 .font(monospace_font.clone())
-                                .text_size(sizes.small)
+                                .text_size(TEXT_XS * scale.small)
                                 .text_color(edge_time_color)
                                 .child(total_time),
                         )

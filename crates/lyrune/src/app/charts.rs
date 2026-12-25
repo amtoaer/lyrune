@@ -21,7 +21,7 @@ use super::{
     LIBRARY_CACHE_TTL, home_content_width, page_horizontal_padding, page_top_padding,
     section_header, unix_timestamp_secs,
 };
-use crate::design::{ButtonLabel as _, text_sizes};
+use crate::design::{ButtonLabel as _, TEXT_SM, text_scale};
 use crate::icons::{MediaIcon, media_icon_hsla};
 use crate::library::{CARD_GRID_GAP, card_grid_columns, card_width_for_columns, playlist_cover};
 use crate::runtime::RUNTIME;
@@ -126,7 +126,7 @@ impl BrowserView {
         scale_factor: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let theme = cx.theme().clone();
         let grid_width = home_content_width(compact, narrow);
         let available_width = (content_width - page_horizontal_padding(narrow) * 2.)
@@ -172,7 +172,7 @@ impl BrowserView {
                                                 .w_full()
                                                 .truncate()
                                                 .font_semibold()
-                                                .text_size(rems(1.125 * sizes.title_scale))
+                                                .text_size(rems(1.125) * scale.title)
                                                 .child(chart.title.clone()),
                                         )
                                         .children(chart.song.iter().take(3).enumerate().map(
@@ -180,7 +180,7 @@ impl BrowserView {
                                                 div()
                                                     .w_full()
                                                     .truncate()
-                                                    .text_size(sizes.label)
+                                                    .text_size(TEXT_SM * scale.body)
                                                     .text_color(theme.muted_foreground)
                                                     .child(format!(
                                                         "{}  {} · {}",
@@ -202,7 +202,7 @@ impl BrowserView {
                                     div()
                                         .w_full()
                                         .truncate()
-                                        .text_size(sizes.label)
+                                        .text_size(TEXT_SM * scale.body)
                                         .font_medium()
                                         .child(chart.title.clone()),
                                 )
@@ -267,7 +267,7 @@ impl BrowserView {
                                     header.child(
                                         Button::new("retry-charts")
                                             .ghost()
-                                            .sized_label("重试", sizes.label)
+                                            .sized_label("重试", TEXT_SM * scale.body)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.load_charts(true, cx)
                                             })),
@@ -308,7 +308,7 @@ impl BrowserView {
         playlist: &UserPlaylist,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let sizes = text_sizes(cx);
+        let scale = text_scale(cx);
         let UserPlaylistId::Chart { top_id, period } = &playlist.id else {
             return div().into_any_element();
         };
@@ -324,7 +324,7 @@ impl BrowserView {
             .find(|chart| chart.top_id == *top_id && !chart.history.year.is_empty());
         let Some(chart) = chart else {
             return div()
-                .text_size(sizes.caption)
+                .text_size(TEXT_SM * scale.small)
                 .font_normal()
                 .text_color(cx.theme().secondary_foreground)
                 .child(label)
@@ -364,7 +364,7 @@ impl BrowserView {
                     .text()
                     .font_normal()
                     .text_color(cx.theme().secondary_foreground)
-                    .sized_label(label, sizes.caption)
+                    .sized_label(label, TEXT_SM * scale.small)
                     .child(media_icon_hsla(
                         MediaIcon::ChevronDown,
                         cx.theme().secondary_foreground,
@@ -409,7 +409,7 @@ impl BrowserView {
                         .w_full()
                         .h(row_height)
                         .flex_shrink_0()
-                        .sized_label(year.to_string(), sizes.label)
+                        .sized_label(year.to_string(), TEXT_SM * scale.body)
                         .when(chart.history.year[year_index] == year, |button| {
                             button.text_color(theme.primary).bg(theme.muted)
                         })
@@ -446,7 +446,7 @@ impl BrowserView {
                             .w_full()
                             .h(row_height)
                             .flex_shrink_0()
-                            .sized_label(format!("第 {week} 周"), sizes.label)
+                            .sized_label(format!("第 {week} 周"), TEXT_SM * scale.body)
                             .when(value == period, |button| {
                                 button.text_color(theme.primary).bg(theme.muted)
                             })

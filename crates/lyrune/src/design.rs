@@ -11,24 +11,22 @@ use crate::settings::UiFontScale;
 
 impl Global for UiFontScale {}
 
-pub(crate) struct TextSizes {
-    pub title_scale: f32,
-    pub body: Rems,
-    pub label: Rems,
-    pub caption: Rems,
-    pub small: Rems,
+pub(crate) const TEXT_BASE: Rems = rems(1.);
+pub(crate) const TEXT_SM: Rems = rems(0.875);
+pub(crate) const TEXT_XS: Rems = rems(0.75);
+
+pub(crate) struct TextScale {
+    pub title: f32,
+    pub body: f32,
+    pub small: f32,
 }
 
-pub(crate) fn text_sizes(cx: &App) -> TextSizes {
+pub(crate) fn text_scale(cx: &App) -> TextScale {
     let scale = cx.try_global::<UiFontScale>().copied().unwrap_or_default();
-    let body = scale.body as f32 / 100.;
-    let small = scale.small as f32 / 100.;
-    TextSizes {
-        title_scale: scale.title as f32 / 100.,
-        body: rems(body),
-        label: rems(0.875 * body),
-        caption: rems(0.875 * small),
-        small: rems(0.75 * small),
+    TextScale {
+        title: scale.title as f32 / 100.,
+        body: scale.body as f32 / 100.,
+        small: scale.small as f32 / 100.,
     }
 }
 

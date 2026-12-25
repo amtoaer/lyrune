@@ -840,6 +840,64 @@ mod tests {
     }
 
     #[gpui::test]
+    fn test_track_font_scale(cx: &mut TestAppContext) {
+        use std::sync::Arc;
+
+        use crate::settings::UiFontScale;
+
+        cx.update(gpui_component::init);
+        let (host, cx) = cx.add_window_view(|window, cx| {
+            window.set_rem_size(px(14.));
+            TestBrowser {
+                browser: new_browser(window, cx),
+                reveal: 0.,
+                hidden: false,
+            }
+        });
+        cx.simulate_resize(gpui::size(px(1440.), px(850.)));
+        let browser = host.read_with(cx, |host, _| host.browser.clone());
+        let preferences = browser.update(cx, |browser, cx| {
+            browser.main_content = MainContent::Playlist;
+            let track = serde_json::from_value(serde_json::json!({
+                "mid": "song", "title": "Song", "artists": "Artist",
+                "album": "Album", "album_mid": "album", "duration_seconds": 180,
+            }))
+            .unwrap();
+            browser.track_table.update(cx, |table, cx| {
+                table
+                    .delegate_mut()
+                    .set_tracks(vec![Arc::new(track)], false, false);
+                cx.notify();
+            });
+            cx.notify();
+            browser.preferences.clone()
+        });
+        for (body, small, name, number, artist) in
+            [(100, 100, 14., 14., 10.5), (120, 90, 16.8, 12.6, 9.45)]
+        {
+            let (name_height, number_height, artist_height) = cx.update(|window, cx| {
+                let scale = UiFontScale {
+                    body,
+                    small,
+                    ..UiFontScale::default()
+                };
+                preferences.update(cx, |prefs, cx| prefs.set_ui_font_scale(scale, window, cx));
+                window.draw(cx).clear(cx);
+                let line_height = window.text_style().line_height;
+                let height = |size| {
+                    window.pixel_snap(line_height.to_pixels(px(size).into(), window.rem_size()))
+                };
+                (height(name), height(number), height(artist))
+            });
+            let mut height = |selector| cx.debug_bounds(selector).unwrap().size.height;
+            assert_eq!(height("track-table-heading-1"), name_height);
+            assert_eq!(height("track-number-0"), number_height);
+            assert_eq!(height("track-metadata-0"), name_height + artist_height);
+            assert_eq!(height("track-row-0"), px(64.));
+        }
+    }
+
+    #[gpui::test]
     fn test_sidebar_playlist_navigation(cx: &mut TestAppContext) {
         use gpui::{Modifiers, size};
         use gpui_component::{IndexPath, scroll::Scrollbar};

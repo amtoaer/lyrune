@@ -687,6 +687,8 @@ impl Playback {
         #[cfg(target_os = "linux")]
         self.sync_mpris(!same_track && !resume_at.is_zero(), cx);
         #[cfg(target_os = "linux")]
+        self.prefetch_mpris_cover(cx);
+        #[cfg(target_os = "linux")]
         self.sync_inhibit();
         cx.notify();
         self.maybe_load_queue_recommendations(false, cx);

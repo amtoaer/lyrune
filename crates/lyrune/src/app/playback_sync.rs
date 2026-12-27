@@ -111,6 +111,32 @@ impl Playback {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn prefetch_mpris_cover(&self, cx: &mut gpui::Context<Self>) {
+        let Some(track) = self.state.track() else {
+            return;
+        };
+        let Some(url) = track.cover_url.clone().filter(|url| !url.trim().is_empty()) else {
+            return;
+        };
+        if crate::http::cached_image_url(&url).is_some() {
+            return;
+        }
+        let client = cx.http_client();
+        let mid = track.mid.clone();
+        cx.spawn(async move |this, cx| {
+            if crate::http::cache_image_file(client, url).await.is_err() {
+                return;
+            }
+            let _ = this.update(cx, |playback, cx| {
+                if playback.state.track().is_some_and(|track| track.mid == mid) {
+                    playback.sync_mpris(false, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn attach_inhibit(&mut self, inhibit: InhibitHandle) {
         self.inhibit = Some(inhibit);
         self.sync_inhibit();
@@ -193,7 +219,11 @@ impl Playback {
                 vec![track.artists.clone()]
             },
             album: (!track.album.trim().is_empty()).then(|| track.album.clone()),
-            art_url: track.cover_url.clone().filter(|url| !url.trim().is_empty()),
+            art_url: track
+                .cover_url
+                .as_deref()
+                .filter(|url| !url.trim().is_empty())
+                .map(|url| crate::http::cached_image_url(url).unwrap_or_else(|| url.to_owned())),
             length_micros: track
                 .duration_seconds
                 .saturating_mul(1_000_000)

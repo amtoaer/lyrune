@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
@@ -18,6 +18,7 @@ use palette::{FromColor, IsWithinBounds, LinSrgb, Oklab, Srgb, convert::FromColo
 
 use crate::runtime::RUNTIME;
 use crate::settings::DEFAULT_LYRIC_GLOW_PERCENT;
+use crate::singleflight::SingleFlight;
 
 const IMAGE_CACHE_DIR: &str = "images-v1";
 const THUMBNAIL_CACHE_DIR: &str = "thumbnails-v1";
@@ -421,9 +422,19 @@ fn cover_options() -> ResizeOptions {
         .use_alpha(false)
 }
 
-async fn cache_image_file(client: Arc<dyn HttpClient>, url: String) -> anyhow::Result<PathBuf> {
+pub(crate) async fn cache_image_file(
+    client: Arc<dyn HttpClient>,
+    url: String,
+) -> anyhow::Result<PathBuf> {
+    static DOWNLOADS: LazyLock<SingleFlight<String, PathBuf>> = LazyLock::new(Default::default);
     let root = image_cache_root()?;
-    cache_image_file_at(&root, client, url).await
+    let key = url.clone();
+    DOWNLOADS
+        .run(url, false, move || {
+            let root = root.clone();
+            async move { cache_image_file_at(&root, client, key).await }
+        })
+        .await
 }
 
 fn image_cache_root() -> anyhow::Result<PathBuf> {
@@ -431,6 +442,19 @@ fn image_cache_root() -> anyhow::Result<PathBuf> {
         .context("无法确定 Lyrune 图片缓存目录")?
         .cache_dir()
         .join(IMAGE_CACHE_DIR))
+}
+
+pub(crate) fn cached_image_url(url: &str) -> Option<String> {
+    let root = image_cache_root().ok()?;
+    cached_image_url_at(&root, url)
+}
+
+fn cached_image_url_at(root: &Path, url: &str) -> Option<String> {
+    let path = root.join(image_cache_key(url));
+    if !is_nonempty_file_sync(&path) {
+        return None;
+    }
+    Url::from_file_path(path).ok().map(Into::into)
 }
 
 fn cache_thumbnail_file(source: ThumbnailSource) -> anyhow::Result<PathBuf> {
@@ -981,6 +1005,27 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         assert_eq!(image_cache_key("https://example.com/cover.jpg").len(), 32);
         tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[test]
+    fn exposes_cached_image_as_file_url() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "lyrune-cached-image-url-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let url = "https://example.com/cover.jpg";
+
+        assert_eq!(cached_image_url_at(&root, url), None);
+        let path = root.join(image_cache_key(url));
+        std::fs::write(&path, b"image bytes").unwrap();
+        let file_url = cached_image_url_at(&root, url).unwrap();
+        assert_eq!(Url::parse(&file_url).unwrap().to_file_path().unwrap(), path);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

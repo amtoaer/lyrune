@@ -920,7 +920,9 @@ impl LyruneView {
         revealed_height: Pixels,
         cx: &App,
     ) -> AnyElement {
-        if self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none() {
+        if revealed_height <= px(0.)
+            || (self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none())
+        {
             return div().into_any_element();
         }
         let style = self.preferences.read(cx).settings.lyric_transition.style;
@@ -930,8 +932,8 @@ impl LyruneView {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(PLAYER_BAR_HEIGHT))
-            .h(available_height)
+            .bottom_0()
+            .h(available_height + px(PLAYER_BAR_HEIGHT))
             .overflow_hidden()
             .child(
                 div()
@@ -939,7 +941,7 @@ impl LyruneView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .h(revealed_height)
+                    .h(revealed_height + px(PLAYER_BAR_HEIGHT))
                     .overflow_hidden()
                     .occlude()
                     .child(
@@ -951,7 +953,7 @@ impl LyruneView {
                                 LyricTransitionStyle::Reveal => layer.bottom_0(),
                                 LyricTransitionStyle::Slide => layer.top_0(),
                             })
-                            .h(available_height)
+                            .h(available_height + px(PLAYER_BAR_HEIGHT))
                             .child(
                                 self.lyrics_view
                                     .clone()
@@ -1083,7 +1085,14 @@ impl LyruneView {
                 browser::browsing_area(&self.browser, window, cx)
             })
             .child(self.render_lyrics_layer(available_height, revealed_height, cx))
-            .child(self.render_player_bar(waiting, small_cover, time_foreground, window, cx))
+            .child(self.render_player_bar(
+                waiting,
+                small_cover,
+                time_foreground,
+                cx.theme().group_box.opacity(1. - expansion_progress),
+                window,
+                cx,
+            ))
             .when(popover_open, |this| {
                 this.child(
                     deferred(

@@ -1008,6 +1008,7 @@ impl LyruneView {
         waiting: bool,
         cover: Option<Arc<RenderImage>>,
         foreground: Hsla,
+        background: Hsla,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1083,7 +1084,7 @@ impl LyruneView {
             self.player_controls
                 .update(cx, |view, cx| view.set_queue(queue_version, tracks, cx));
         }
-        player_bar(&self.progress, &self.player_controls, cx.theme().group_box)
+        player_bar(&self.progress, &self.player_controls, background)
     }
 }
 
@@ -1099,6 +1100,7 @@ fn player_bar(
         .w_full()
         .flex_shrink_0()
         .bg(background)
+        .occlude()
         .child(progress.clone())
         // 进度条与控制区为同级边界；若缓存共同父视图，进度变脏会连带刷新整个子树。
         .child(

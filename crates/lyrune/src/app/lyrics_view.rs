@@ -1595,7 +1595,12 @@ impl LyricsView {
                 } else {
                     gap.max((window.viewport_size().width - px(1500.)) / 2.)
                 };
-                let content = h_flex().absolute().inset_0().px(padding).child(
+                let content = h_flex()
+                    .absolute()
+                    .inset_0()
+                    .bottom(px(PLAYER_BAR_HEIGHT))
+                    .px(padding);
+                let content = content.child(
                     h_flex()
                         .relative()
                         .top(px(14.))
@@ -1651,10 +1656,7 @@ impl LyricsView {
                 div()
                     .id("lyrics-drag-region")
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(available_height)
+                    .inset_0()
                     .bg(theme.background)
                     .when_some(frame, |region, frame| {
                         let fade =

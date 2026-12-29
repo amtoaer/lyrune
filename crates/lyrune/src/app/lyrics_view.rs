@@ -1532,12 +1532,9 @@ impl LyricsView {
         let Some(frame) = &self.backdrop_frame else {
             return layer;
         };
-        if self.input.glow_percent == 0 {
-            return layer;
-        }
         let style = BlurredCoverStyle {
             background: cx.theme().background,
-            glow_percent: self.input.glow_percent,
+            glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             blur_percent,
         };
         let height = window.viewport_size().height;

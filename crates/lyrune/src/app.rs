@@ -243,6 +243,7 @@ pub struct LyruneView {
     pub(crate) playback: Entity<Playback>,
     protocol_client: Option<ProtocolClient>,
     quality_menu_open: bool,
+    queue_open: bool,
     // expanded 是用户目标，visible 包含过渡动画，fully_expanded 用于跳过被遮挡的主页面渲染。
     lyric_player_revealed: bool,
     cover_backdrop_expanded: bool,
@@ -400,6 +401,7 @@ impl LyruneView {
             playback,
             protocol_client,
             quality_menu_open: false,
+            queue_open: false,
             lyric_player_revealed: false,
             cover_backdrop_expanded: false,
             cover_backdrop_visible: false,
@@ -964,37 +966,11 @@ impl LyruneView {
             && self.preferences.read(cx).settings.lyric_player_bar != LyricPlayerBar::Fixed
     }
 
-    fn lyric_player_toggle(&self, mode: LyricPlayerBar, cx: &Context<Self>) -> Div {
-        let (icon, label, next) = match mode {
-            LyricPlayerBar::AutoHide => {
-                (MediaIcon::ChevronUp, "固定播放栏", LyricPlayerBar::Pinned)
-            }
-            _ => (
-                MediaIcon::ChevronDown,
-                "自动收起播放栏",
-                LyricPlayerBar::AutoHide,
-            ),
-        };
-        div()
-            .absolute()
-            .top(px(-36.))
-            .left(relative(0.5))
-            .ml(-px(22.))
-            .occlude()
-            .child(
-                Button::new("toggle-lyric-player")
-                    .ghost()
-                    .w(px(44.))
-                    .h(px(24.))
-                    .rounded_full()
-                    .bg(cx.theme().foreground.opacity(0.06))
-                    .p_0()
-                    .tooltip(label)
-                    .child(tinted_media_icon(icon, cx.theme().foreground, px(18.)))
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.set_lyric_player_bar(next, cx)),
-                    ),
-            )
+    fn hide_lyric_player(&mut self, _: &MouseExitEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.lyric_player_revealed {
+            self.lyric_player_revealed = false;
+            cx.notify();
+        }
     }
 
     fn track_lyric_player(
@@ -1060,12 +1036,7 @@ impl LyruneView {
                     .when(auto_hide, |layer| {
                         layer
                             .on_mouse_move(cx.listener(Self::track_lyric_player))
-                            .on_mouse_exit(cx.listener(|this, _, _, cx| {
-                                if this.lyric_player_revealed {
-                                    this.lyric_player_revealed = false;
-                                    cx.notify();
-                                }
-                            }))
+                            .on_mouse_exit(cx.listener(Self::hide_lyric_player))
                     })
                     .overflow_hidden()
                     .occlude()
@@ -1197,7 +1168,8 @@ impl LyruneView {
         let hidden = self.cover_backdrop_fully_expanded
             && mode == LyricPlayerBar::AutoHide
             && !self.lyric_player_revealed
-            && !popover_open;
+            && !popover_open
+            && !self.queue_open;
         let offset = transition(
             ("lyric-player", "hidden"),
             if hidden { 1. } else { 0. },
@@ -1219,21 +1191,19 @@ impl LyruneView {
             .h(px(PLAYER_BAR_HEIGHT))
             .flex_shrink_0()
             .top(px(PLAYER_BAR_HEIGHT + 44.) * offset)
+            .occlude()
+            .on_mouse_exit(cx.listener(Self::hide_lyric_player))
             .when(
                 surface.material == PlayerMaterial::Frosted
                     && surface.frosted_opacity < 100
-                    && expansion_progress > 0.
-                    && offset < 1.,
+                    && expansion_progress > 0.,
                 |bar| {
                     bar.child(self.lyrics_view.update(cx, |view, cx| {
                         view.player_frost(surface.frosted_blur, window, cx)
                     }))
                 },
             )
-            .child(player)
-            .when(self.show_lyric_player_toggle(cx), |bar| {
-                bar.child(self.lyric_player_toggle(mode, cx))
-            });
+            .child(player);
         self.browser.update(cx, |browser, cx| {
             if browser.account_menu_open != self.account_menu_open {
                 browser.account_menu_open = self.account_menu_open;

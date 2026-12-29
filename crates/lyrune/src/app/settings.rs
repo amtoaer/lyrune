@@ -27,12 +27,13 @@ use super::{
 use crate::design::{self, ButtonLabel as _, ColorTheme, TEXT_BASE, TEXT_SM, TEXT_XS, text_scale};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
-    AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricTransition, LyricTransitionCurve,
-    LyricTransitionStyle, MAX_IMAGE_CACHE_CAPACITY, MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
-    MAX_LYRIC_SCALE_PERCENT, MAX_LYRIC_TRANSITION_MS, MAX_NAVIGATION_HISTORY_LIMIT,
-    MAX_UI_SCALE_PERCENT, MIN_SCALE_PERCENT, MIN_UI_SCALE_PERCENT, ShortcutAction, Shortcuts,
-    TrayIconStyle, UiFontScale, WindowDecoration, default_lyric_font_families,
-    default_monospace_font_families, default_ui_font_families, parse_font_families, parse_shortcut,
+    AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricPlayerBar, LyricTransition,
+    LyricTransitionCurve, LyricTransitionStyle, MAX_IMAGE_CACHE_CAPACITY,
+    MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_SCALE_PERCENT, MAX_LYRIC_TRANSITION_MS,
+    MAX_NAVIGATION_HISTORY_LIMIT, MAX_UI_SCALE_PERCENT, MIN_SCALE_PERCENT, MIN_UI_SCALE_PERCENT,
+    ShortcutAction, Shortcuts, TrayIconStyle, UiFontScale, WindowDecoration,
+    default_lyric_font_families, default_monospace_font_families, default_ui_font_families,
+    parse_font_families, parse_shortcut,
 };
 
 struct SettingsInputs {
@@ -198,6 +199,8 @@ pub(super) enum SettingsAction {
     ProgressRate(FrameRate),
     HighlightRate(FrameRate),
     ScrollRate(FrameRate),
+    LyricPlayerBar(LyricPlayerBar),
+    TranslucentLyricPlayer(bool),
     LyricTransition(LyricTransition),
     AudioCacheLimit(u64),
     ImageCacheCapacity(usize),
@@ -1164,7 +1167,22 @@ impl SettingsPage {
     fn render_lyrics(&self, cx: &Context<Self>) -> Div {
         let scale = text_scale(cx);
         let inputs = &self.settings_inputs;
-        let selected = self.preferences.read(cx).settings.lyric_transition;
+        let settings = &self.preferences.read(cx).settings;
+        let selected = settings.lyric_transition;
+        let modes = [
+            (LyricPlayerBar::Fixed, "始终显示"),
+            (LyricPlayerBar::Pinned, "固定（带箭头）"),
+            (LyricPlayerBar::AutoHide, "自动收起"),
+        ]
+        .map(|(mode, label)| {
+            choice_card(label, label, settings.lyric_player_bar == mode, cx)
+                .h(px(40.))
+                .text_size(TEXT_SM * scale.body)
+                .child(label)
+                .on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::LyricPlayerBar(mode))),
+                )
+        });
         let styles = [
             (LyricTransitionStyle::Reveal, "揭幕式", "内容原地显现"),
             (LyricTransitionStyle::Slide, "吸附式", "整页向上滑入"),
@@ -1282,6 +1300,29 @@ impl SettingsPage {
                             ),
                     )
                     .child(hint("时长设为 0 可关闭动画。", cx)),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Waveform, "歌词页播放栏", cx))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .text_size(TEXT_SM * scale.body)
+                            .child("半透明背景")
+                            .child(
+                                Switch::new("translucent-lyric-player")
+                                    .accessibility_label("半透明背景")
+                                    .checked(settings.translucent_lyric_player)
+                                    .on_change(cx.listener(|_, enabled: &bool, _, cx| {
+                                        cx.emit(SettingsAction::TranslucentLyricPlayer(*enabled))
+                                    })),
+                            ),
+                    )
+                    .child(grid(3).gap(px(10.)).children(modes))
+                    .child(hint(
+                        "用箭头切换固定和自动收起。收起后，将鼠标移到窗口底部即可显示播放栏。",
+                        cx,
+                    )),
             )
     }
 
@@ -1734,6 +1775,14 @@ impl LyruneView {
                 self.set_lyric_highlight_frame_rate(*rate, window, cx)
             }
             SettingsAction::ScrollRate(rate) => self.set_lyric_scroll_frame_rate(*rate, window, cx),
+            SettingsAction::LyricPlayerBar(mode) => self.set_lyric_player_bar(*mode, cx),
+            SettingsAction::TranslucentLyricPlayer(enabled) => {
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.translucent_lyric_player = *enabled;
+                    cx.notify();
+                });
+                self.preferences.read(cx).save();
+            }
             SettingsAction::LyricTransition(transition) => {
                 if self.preferences.read(cx).settings.lyric_transition == *transition {
                     return;

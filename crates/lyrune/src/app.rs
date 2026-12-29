@@ -59,8 +59,8 @@ use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
 use crate::settings::{
-    AppSettings, CdnCacheStore, LyricTransitionStyle, PersistedWindowSize, ShortcutAction,
-    Shortcuts, WindowDecoration,
+    AppSettings, CdnCacheStore, LyricPlayerBar, LyricTransitionStyle, PersistedWindowSize,
+    ShortcutAction, Shortcuts, WindowDecoration,
 };
 use crate::singleflight::SingleFlight;
 use crate::update::AvailableUpdate;
@@ -212,6 +212,7 @@ pub struct LyruneView {
     protocol_client: Option<ProtocolClient>,
     quality_menu_open: bool,
     // expanded 是用户目标，visible 包含过渡动画，fully_expanded 用于跳过被遮挡的主页面渲染。
+    lyric_player_revealed: bool,
     cover_backdrop_expanded: bool,
     cover_backdrop_visible: bool,
     cover_backdrop_fully_expanded: bool,
@@ -367,6 +368,7 @@ impl LyruneView {
             playback,
             protocol_client,
             quality_menu_open: false,
+            lyric_player_revealed: false,
             cover_backdrop_expanded: false,
             cover_backdrop_visible: false,
             cover_backdrop_fully_expanded: false,
@@ -760,6 +762,7 @@ impl LyruneView {
     ) {
         self.cover_backdrop_expanded = expanded;
         if !expanded {
+            self.lyric_player_revealed = false;
             self.cover_backdrop_fully_expanded = false;
         }
         if expanded && !self.cover_backdrop_visible {
@@ -914,26 +917,98 @@ impl LyruneView {
             .update(cx, |view, cx| view.set_input(input, position, cx));
     }
 
+    fn set_lyric_player_bar(&mut self, mode: LyricPlayerBar, cx: &mut Context<Self>) {
+        self.lyric_player_revealed = false;
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.settings.lyric_player_bar = mode;
+            cx.notify();
+        });
+        self.preferences.read(cx).save();
+    }
+
+    fn lyric_player_toggle(&self, mode: LyricPlayerBar, cx: &Context<Self>) -> Div {
+        let (icon, label, next) = match mode {
+            LyricPlayerBar::AutoHide => {
+                (MediaIcon::ChevronUp, "固定播放栏", LyricPlayerBar::Pinned)
+            }
+            _ => (
+                MediaIcon::ChevronDown,
+                "自动收起播放栏",
+                LyricPlayerBar::AutoHide,
+            ),
+        };
+        div()
+            .absolute()
+            .top(px(-40.))
+            .right(px(72.))
+            .occlude()
+            .child(
+                Button::new("toggle-lyric-player")
+                    .ghost()
+                    .size(px(28.))
+                    .rounded_full()
+                    .p_0()
+                    .tooltip(label)
+                    .child(tinted_media_icon(icon, cx.theme().foreground, px(18.)))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_lyric_player_bar(next, cx)),
+                    ),
+            )
+    }
+
+    fn track_lyric_player(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.pressed_button.is_some() || self.quality_menu_open {
+            return;
+        }
+        let distance = window.viewport_size().height - event.position.y;
+        // 唤出后保留进度条和固定按钮上方的操作空间。
+        let threshold = if self.lyric_player_revealed {
+            PLAYER_BAR_HEIGHT + 56.
+        } else {
+            36.
+        };
+        let reveal = distance <= px(threshold);
+        if self.lyric_player_revealed != reveal {
+            self.lyric_player_revealed = reveal;
+            cx.notify();
+        }
+    }
+
     fn render_lyrics_layer(
         &self,
         available_height: Pixels,
         revealed_height: Pixels,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> AnyElement {
         if revealed_height <= px(0.)
             || (self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none())
         {
             return div().into_any_element();
         }
-        let style = self.preferences.read(cx).settings.lyric_transition.style;
+        let settings = &self.preferences.read(cx).settings;
+        let style = settings.lyric_transition.style;
+        let auto_hide = self.cover_backdrop_fully_expanded
+            && settings.lyric_player_bar == LyricPlayerBar::AutoHide;
+        let extension = if settings.translucent_lyric_player
+            || settings.lyric_player_bar != LyricPlayerBar::Fixed
+        {
+            px(PLAYER_BAR_HEIGHT)
+        } else {
+            px(0.)
+        };
         // 只有已展开的裁剪区域遮挡输入，透明的未展开区域仍交给普通页面。
         div()
             .id("cover-backdrop")
             .absolute()
             .left_0()
             .right_0()
-            .bottom_0()
-            .h(available_height + px(PLAYER_BAR_HEIGHT))
+            .bottom(px(PLAYER_BAR_HEIGHT) - extension)
+            .h(available_height + extension)
             .overflow_hidden()
             .child(
                 div()
@@ -941,7 +1016,17 @@ impl LyruneView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .h(revealed_height + px(PLAYER_BAR_HEIGHT))
+                    .h(revealed_height + extension)
+                    .when(auto_hide, |layer| {
+                        layer
+                            .on_mouse_move(cx.listener(Self::track_lyric_player))
+                            .on_mouse_exit(cx.listener(|this, _, _, cx| {
+                                if this.lyric_player_revealed {
+                                    this.lyric_player_revealed = false;
+                                    cx.notify();
+                                }
+                            }))
+                    })
                     .overflow_hidden()
                     .occlude()
                     .child(
@@ -953,7 +1038,7 @@ impl LyruneView {
                                 LyricTransitionStyle::Reveal => layer.bottom_0(),
                                 LyricTransitionStyle::Slide => layer.top_0(),
                             })
-                            .h(available_height + px(PLAYER_BAR_HEIGHT))
+                            .h(available_height + extension)
                             .child(
                                 self.lyrics_view
                                     .clone()
@@ -1065,6 +1150,43 @@ impl LyruneView {
             available_height - px(EDGE_TIME_LABEL_OFFSET),
             px(20.),
         );
+        let settings = &self.preferences.read(cx).settings;
+        let mode = settings.lyric_player_bar;
+        let opacity = if settings.translucent_lyric_player {
+            1. - 0.78 * expansion_progress
+        } else {
+            1.
+        };
+        let hidden = self.cover_backdrop_fully_expanded
+            && mode == LyricPlayerBar::AutoHide
+            && !self.lyric_player_revealed
+            && !popover_open;
+        let offset = transition(
+            ("lyric-player", "hidden"),
+            if hidden { 1. } else { 0. },
+            Transition::new(Duration::from_millis(160)),
+            window,
+            cx,
+        );
+        let player = self.render_player_bar(
+            waiting,
+            small_cover,
+            time_foreground,
+            cx.theme().group_box.opacity(opacity),
+            window,
+            cx,
+        );
+        let player = div()
+            .relative()
+            .w_full()
+            .h(px(PLAYER_BAR_HEIGHT))
+            .flex_shrink_0()
+            .top(px(PLAYER_BAR_HEIGHT + 44.) * offset)
+            .child(player)
+            .when(
+                self.cover_backdrop_fully_expanded && mode != LyricPlayerBar::Fixed,
+                |bar| bar.child(self.lyric_player_toggle(mode, cx)),
+            );
         self.browser.update(cx, |browser, cx| {
             if browser.account_menu_open != self.account_menu_open {
                 browser.account_menu_open = self.account_menu_open;
@@ -1085,14 +1207,7 @@ impl LyruneView {
                 browser::browsing_area(&self.browser, window, cx)
             })
             .child(self.render_lyrics_layer(available_height, revealed_height, cx))
-            .child(self.render_player_bar(
-                waiting,
-                small_cover,
-                time_foreground,
-                cx.theme().group_box.opacity(1. - expansion_progress),
-                window,
-                cx,
-            ))
+            .child(player)
             .when(popover_open, |this| {
                 this.child(
                     deferred(

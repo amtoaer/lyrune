@@ -124,6 +124,14 @@ impl RepeatMode {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum LyricPlayerBar {
+    Fixed,
+    Pinned,
+    AutoHide,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum LyricTransitionStyle {
     Reveal,
     Slide,
@@ -509,6 +517,8 @@ pub struct AppSettings {
     pub lyric_line_spacing: u32,
     pub lyric_glow_percent: u32,
     pub lyric_background_blur_percent: u32,
+    pub lyric_player_bar: LyricPlayerBar,
+    pub translucent_lyric_player: bool,
     pub lyric_transition: LyricTransition,
     pub audio_cache_limit_gb: u64,
     pub image_cache_capacity: usize,
@@ -555,6 +565,8 @@ impl Default for AppSettings {
             lyric_line_spacing: DEFAULT_SCALE_PERCENT,
             lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             lyric_background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
+            lyric_player_bar: LyricPlayerBar::Fixed,
+            translucent_lyric_player: false,
             lyric_transition: LyricTransition::default(),
             audio_cache_limit_gb: DEFAULT_AUDIO_CACHE_LIMIT_GB,
             image_cache_capacity: DEFAULT_IMAGE_CACHE_CAPACITY,
@@ -1062,6 +1074,8 @@ mod tests {
         assert_eq!(settings.ui_font_scale, UiFontScale::default());
         assert_eq!(settings.lyric_font_scale, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
+        assert_eq!(settings.lyric_player_bar, LyricPlayerBar::Fixed);
+        assert!(!settings.translucent_lyric_player);
         assert_eq!(settings.lyric_glow_percent, 65);
         assert_eq!(settings.lyric_background_blur_percent, 15);
         assert_eq!(
@@ -1177,6 +1191,8 @@ mod tests {
             lyric_line_spacing: 0,
             lyric_glow_percent: 150,
             lyric_background_blur_percent: 0,
+            lyric_player_bar: LyricPlayerBar::Pinned,
+            translucent_lyric_player: true,
             lyric_transition: LyricTransition {
                 duration_ms: u32::MAX,
                 ..LyricTransition::default()
@@ -1331,6 +1347,8 @@ mod tests {
             lyric_line_spacing: 80,
             lyric_glow_percent: 50,
             lyric_background_blur_percent: 12,
+            lyric_player_bar: LyricPlayerBar::AutoHide,
+            translucent_lyric_player: true,
             lyric_transition: LyricTransition {
                 style: LyricTransitionStyle::Slide,
                 curve: LyricTransitionCurve::Linear,

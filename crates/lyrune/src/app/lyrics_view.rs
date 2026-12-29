@@ -1597,8 +1597,9 @@ impl LyricsView {
                 };
                 let content = h_flex()
                     .absolute()
-                    .inset_0()
-                    .bottom(px(PLAYER_BAR_HEIGHT))
+                    .top_0()
+                    .w_full()
+                    .h(available_height)
                     .px(padding);
                 let content = content.child(
                     h_flex()

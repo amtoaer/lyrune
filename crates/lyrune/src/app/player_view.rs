@@ -1008,7 +1008,7 @@ impl LyruneView {
         waiting: bool,
         cover: Option<Arc<RenderImage>>,
         foreground: Hsla,
-        background: Hsla,
+        background: Background,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1093,7 +1093,7 @@ impl LyruneView {
 fn player_bar(
     progress: &Entity<PlaybackProgressView>,
     controls: &Entity<PlayerControlsView>,
-    background: Hsla,
+    background: Background,
 ) -> AnyElement {
     div()
         .relative()
@@ -1136,7 +1136,7 @@ mod tests {
                 self.controls
                     .update(cx, |view, cx| view.set_input(None, input, cx));
             }
-            player_bar(&self.progress, &self.controls, cx.theme().group_box)
+            player_bar(&self.progress, &self.controls, cx.theme().group_box.into())
         }
     }
 

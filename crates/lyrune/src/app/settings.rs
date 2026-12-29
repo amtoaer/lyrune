@@ -1290,10 +1290,10 @@ impl SettingsPage {
                         h_flex()
                             .justify_between()
                             .text_size(TEXT_SM * scale.body)
-                            .child("半透明背景")
+                            .child("磨砂玻璃背景")
                             .child(
                                 Switch::new("translucent-lyric-player")
-                                    .accessibility_label("半透明背景")
+                                    .accessibility_label("磨砂玻璃背景")
                                     .checked(settings.translucent_lyric_player)
                                     .on_change(cx.listener(|_, enabled: &bool, _, cx| {
                                         cx.emit(SettingsAction::TranslucentLyricPlayer(*enabled))

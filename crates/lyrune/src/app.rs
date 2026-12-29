@@ -1160,10 +1160,15 @@ impl LyruneView {
         );
         let settings = &self.preferences.read(cx).settings;
         let mode = settings.lyric_player_bar;
-        let opacity = if settings.translucent_lyric_player {
-            1. - 0.78 * expansion_progress
+        let tint = cx.theme().group_box;
+        let background = if settings.translucent_lyric_player && expansion_progress > 0. {
+            linear_gradient(
+                180.,
+                linear_color_stop(tint.opacity(1. - 0.40 * expansion_progress), 0.),
+                linear_color_stop(tint.opacity(1. - 0.60 * expansion_progress), 1.),
+            )
         } else {
-            1.
+            tint.into()
         };
         let hidden = self.cover_backdrop_fully_expanded
             && mode == LyricPlayerBar::AutoHide
@@ -1180,7 +1185,7 @@ impl LyruneView {
             waiting,
             small_cover,
             time_foreground,
-            cx.theme().group_box.opacity(opacity),
+            background,
             window,
             cx,
         );

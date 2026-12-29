@@ -1527,6 +1527,43 @@ impl LyricsView {
         foreground
     }
 
+    pub(super) fn player_frost(&self, blur_percent: u32, window: &mut Window, cx: &mut App) -> Div {
+        let layer = div().absolute().inset_0().overflow_hidden();
+        let Some(frame) = &self.backdrop_frame else {
+            return layer;
+        };
+        if self.input.glow_percent == 0 {
+            return layer;
+        }
+        let style = BlurredCoverStyle {
+            background: cx.theme().background,
+            glow_percent: self.input.glow_percent,
+            blur_percent,
+        };
+        let height = window.viewport_size().height;
+        let mut frost = |url: Option<&String>, opacity: f32| {
+            let image = blurred_cover_image(url?, style, window, cx)?.ok()?;
+            Some(
+                img(image)
+                    .absolute()
+                    .left_0()
+                    .bottom_0()
+                    .w_full()
+                    .h(height)
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(opacity),
+            )
+        };
+        let current = self
+            .backdrop
+            .current
+            .as_ref()
+            .or(self.input.cover_url.as_ref());
+        layer
+            .children(frost(self.backdrop.previous.as_ref(), 1.))
+            .children(frost(current, frame.glow_opacity))
+    }
+
     fn render_cover_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let reserved = if self.input.auto_hide_player {
             0.

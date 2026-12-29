@@ -60,7 +60,7 @@ use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
 use crate::settings::{
     AppSettings, CdnCacheStore, LyricPlayerBar, LyricTransitionStyle, PersistedWindowSize,
-    ShortcutAction, Shortcuts, WindowDecoration,
+    PlayerMaterial, PlayerSurface, ShortcutAction, Shortcuts, WindowDecoration,
 };
 use crate::singleflight::SingleFlight;
 use crate::update::AvailableUpdate;
@@ -76,6 +76,38 @@ const WINDOW_CONTROL_SIZE: f32 = 36.;
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = lyrune, no_json)]
 struct RunShortcut(ShortcutAction);
+
+fn player_background(surface: PlayerSurface, progress: f32, cx: &App) -> Background {
+    let tint = cx.theme().group_box;
+    if progress == 0. {
+        return tint.into();
+    }
+    match surface.material {
+        PlayerMaterial::Solid => {
+            let strength = surface.solid_tint as f32 * 0.002 * progress;
+            tint.blend(cx.theme().primary.opacity(strength)).into()
+        }
+        PlayerMaterial::Acrylic => {
+            let opacity = surface.acrylic_opacity as f32 / 100.;
+            let base = tint.blend(cx.theme().primary.opacity(0.12 * progress));
+            linear_gradient(
+                125.,
+                linear_color_stop(base.opacity(1. - (1. - opacity) * progress), 0.),
+                linear_color_stop(tint.opacity(1. - (1. - opacity) * progress), 1.),
+            )
+        }
+        PlayerMaterial::Frosted => {
+            let opacity = surface.frosted_opacity as f32 / 100.;
+            let base = 1. - (1. - opacity) * progress;
+            let variation = opacity.min(1. - opacity) * 0.2 * progress;
+            linear_gradient(
+                180.,
+                linear_color_stop(tint.opacity(base + variation), 0.),
+                linear_color_stop(tint.opacity(base - variation), 1.),
+            )
+        }
+    }
+}
 
 fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut App) {
     let mut unbind = Vec::new();
@@ -1002,7 +1034,7 @@ impl LyruneView {
         let style = settings.lyric_transition.style;
         let auto_hide = self.cover_backdrop_fully_expanded
             && settings.lyric_player_bar == LyricPlayerBar::AutoHide;
-        let extension = if settings.translucent_lyric_player
+        let extension = if settings.lyric_player_surface.material != PlayerMaterial::Solid
             || settings.lyric_player_bar != LyricPlayerBar::Fixed
         {
             px(PLAYER_BAR_HEIGHT)
@@ -1160,16 +1192,8 @@ impl LyruneView {
         );
         let settings = &self.preferences.read(cx).settings;
         let mode = settings.lyric_player_bar;
-        let tint = cx.theme().group_box;
-        let background = if settings.translucent_lyric_player && expansion_progress > 0. {
-            linear_gradient(
-                180.,
-                linear_color_stop(tint.opacity(1. - 0.40 * expansion_progress), 0.),
-                linear_color_stop(tint.opacity(1. - 0.60 * expansion_progress), 1.),
-            )
-        } else {
-            tint.into()
-        };
+        let surface = settings.lyric_player_surface;
+        let background = player_background(surface, expansion_progress, cx);
         let hidden = self.cover_backdrop_fully_expanded
             && mode == LyricPlayerBar::AutoHide
             && !self.lyric_player_revealed
@@ -1195,6 +1219,17 @@ impl LyruneView {
             .h(px(PLAYER_BAR_HEIGHT))
             .flex_shrink_0()
             .top(px(PLAYER_BAR_HEIGHT + 44.) * offset)
+            .when(
+                surface.material == PlayerMaterial::Frosted
+                    && surface.frosted_opacity < 100
+                    && expansion_progress > 0.
+                    && offset < 1.,
+                |bar| {
+                    bar.child(self.lyrics_view.update(cx, |view, cx| {
+                        view.player_frost(surface.frosted_blur, window, cx)
+                    }))
+                },
+            )
             .child(player)
             .when(self.show_lyric_player_toggle(cx), |bar| {
                 bar.child(self.lyric_player_toggle(mode, cx))

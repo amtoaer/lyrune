@@ -937,6 +937,7 @@ pub(super) struct LyricsInput {
     pub(super) scroll_frame_rate: FrameRate,
     pub(super) waiting: bool,
     pub(super) advancing: bool,
+    pub(super) auto_hide_player: bool,
     pub(super) expanded: bool,
     pub(super) visible: bool,
 }
@@ -1043,6 +1044,7 @@ impl LyricsView {
                 scroll_frame_rate: FrameRate::Fps60,
                 waiting: false,
                 advancing: false,
+                auto_hide_player: false,
                 expanded: false,
                 visible: false,
             },
@@ -1525,8 +1527,47 @@ impl LyricsView {
         foreground
     }
 
+    pub(super) fn player_frost(&self, blur_percent: u32, window: &mut Window, cx: &mut App) -> Div {
+        let layer = div().absolute().inset_0().overflow_hidden();
+        let Some(frame) = &self.backdrop_frame else {
+            return layer;
+        };
+        let style = BlurredCoverStyle {
+            background: cx.theme().background,
+            glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
+            blur_percent,
+        };
+        let height = window.viewport_size().height;
+        let mut frost = |url: Option<&String>, opacity: f32| {
+            let image = blurred_cover_image(url?, style, window, cx)?.ok()?;
+            Some(
+                img(image)
+                    .absolute()
+                    .left_0()
+                    .bottom_0()
+                    .w_full()
+                    .h(height)
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(opacity),
+            )
+        };
+        let current = self
+            .backdrop
+            .current
+            .as_ref()
+            .or(self.input.cover_url.as_ref());
+        layer
+            .children(frost(self.backdrop.previous.as_ref(), 1.))
+            .children(frost(current, frame.glow_opacity))
+    }
+
     fn render_cover_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let available_height = (window.viewport_size().height - px(PLAYER_BAR_HEIGHT)).max(px(0.));
+        let reserved = if self.input.auto_hide_player {
+            0.
+        } else {
+            PLAYER_BAR_HEIGHT
+        };
+        let available_height = (window.viewport_size().height - px(reserved)).max(px(0.));
         let lyric_margin = px(64.) + available_height * 0.05;
         let viewport_width = f32::from(window.viewport_size().width);
         let compact = viewport_width < 1120.;
@@ -1595,7 +1636,13 @@ impl LyricsView {
                 } else {
                     gap.max((window.viewport_size().width - px(1500.)) / 2.)
                 };
-                let content = h_flex().absolute().inset_0().px(padding).child(
+                let content = h_flex()
+                    .absolute()
+                    .top_0()
+                    .w_full()
+                    .h(available_height)
+                    .px(padding);
+                let content = content.child(
                     h_flex()
                         .relative()
                         .top(px(14.))
@@ -1651,10 +1698,7 @@ impl LyricsView {
                 div()
                     .id("lyrics-drag-region")
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .h(available_height)
+                    .inset_0()
                     .bg(theme.background)
                     .when_some(frame, |region, frame| {
                         let fade =
@@ -2058,6 +2102,7 @@ mod tests {
             scroll_frame_rate: FrameRate::Display,
             waiting: false,
             advancing: false,
+            auto_hide_player: false,
             expanded: true,
             visible: true,
         };

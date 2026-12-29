@@ -122,6 +122,45 @@ impl RepeatMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlayerMaterial {
+    #[default]
+    Solid,
+    Acrylic,
+    Frosted,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct PlayerSurface {
+    pub material: PlayerMaterial,
+    pub solid_tint: u32,
+    pub acrylic_opacity: u32,
+    pub frosted_opacity: u32,
+    pub frosted_blur: u32,
+}
+
+impl Default for PlayerSurface {
+    fn default() -> Self {
+        Self {
+            material: PlayerMaterial::Solid,
+            solid_tint: 0,
+            acrylic_opacity: 32,
+            frosted_opacity: 50,
+            frosted_blur: 20,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LyricPlayerBar {
+    Fixed,
+    Pinned,
+    AutoHide,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LyricTransitionStyle {
@@ -365,10 +404,11 @@ pub(crate) enum ShortcutAction {
     SeekForward,
     PreviousTrack,
     NextTrack,
+    OpenSettings,
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::NavigateBack,
         Self::NavigateForward,
         Self::TogglePlayback,
@@ -376,6 +416,7 @@ impl ShortcutAction {
         Self::SeekForward,
         Self::PreviousTrack,
         Self::NextTrack,
+        Self::OpenSettings,
     ];
 }
 
@@ -389,6 +430,7 @@ pub(crate) struct Shortcuts {
     seek_forward_shortcut: Option<String>,
     previous_track_shortcut: Option<String>,
     next_track_shortcut: Option<String>,
+    open_settings_shortcut: Option<String>,
 }
 
 impl Default for Shortcuts {
@@ -406,6 +448,7 @@ impl Default for Shortcuts {
             seek_forward_shortcut: Some("right".into()),
             previous_track_shortcut: Some(format!("{track_modifier}-left")),
             next_track_shortcut: Some(format!("{track_modifier}-right")),
+            open_settings_shortcut: Some("ctrl-,".into()),
         }
     }
 }
@@ -420,6 +463,7 @@ impl Shortcuts {
             ShortcutAction::SeekForward => &self.seek_forward_shortcut,
             ShortcutAction::PreviousTrack => &self.previous_track_shortcut,
             ShortcutAction::NextTrack => &self.next_track_shortcut,
+            ShortcutAction::OpenSettings => &self.open_settings_shortcut,
         }
         .as_deref()
     }
@@ -433,6 +477,7 @@ impl Shortcuts {
             ShortcutAction::SeekForward => &mut self.seek_forward_shortcut,
             ShortcutAction::PreviousTrack => &mut self.previous_track_shortcut,
             ShortcutAction::NextTrack => &mut self.next_track_shortcut,
+            ShortcutAction::OpenSettings => &mut self.open_settings_shortcut,
         } = binding;
     }
 
@@ -509,6 +554,11 @@ pub struct AppSettings {
     pub lyric_line_spacing: u32,
     pub lyric_glow_percent: u32,
     pub lyric_background_blur_percent: u32,
+    pub lyric_player_bar: LyricPlayerBar,
+    pub lyric_player_duration_ms: u32,
+    pub lyric_player_surface: PlayerSurface,
+    #[serde(rename = "translucent_lyric_player", skip_serializing)]
+    legacy_translucent_player: bool,
     pub lyric_transition: LyricTransition,
     pub audio_cache_limit_gb: u64,
     pub image_cache_capacity: usize,
@@ -555,6 +605,10 @@ impl Default for AppSettings {
             lyric_line_spacing: DEFAULT_SCALE_PERCENT,
             lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             lyric_background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
+            lyric_player_bar: LyricPlayerBar::Fixed,
+            lyric_player_duration_ms: 100,
+            lyric_player_surface: PlayerSurface::default(),
+            legacy_translucent_player: false,
             lyric_transition: LyricTransition::default(),
             audio_cache_limit_gb: DEFAULT_AUDIO_CACHE_LIMIT_GB,
             image_cache_capacity: DEFAULT_IMAGE_CACHE_CAPACITY,
@@ -600,10 +654,21 @@ impl AppSettings {
         self.lyric_line_spacing = self
             .lyric_line_spacing
             .clamp(MIN_SCALE_PERCENT, MAX_LYRIC_SCALE_PERCENT);
+        let surface = &mut self.lyric_player_surface;
+        if std::mem::take(&mut self.legacy_translucent_player) {
+            surface.material = PlayerMaterial::Frosted;
+        }
+        surface.solid_tint = surface.solid_tint.min(100);
+        surface.acrylic_opacity = surface.acrylic_opacity.min(100);
+        surface.frosted_opacity = surface.frosted_opacity.min(100);
+        surface.frosted_blur = surface
+            .frosted_blur
+            .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
         self.lyric_glow_percent = self.lyric_glow_percent.min(100);
         self.lyric_background_blur_percent = self
             .lyric_background_blur_percent
             .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
+        self.lyric_player_duration_ms = self.lyric_player_duration_ms.min(MAX_LYRIC_TRANSITION_MS);
         self.lyric_transition.duration_ms = self
             .lyric_transition
             .duration_ms
@@ -1043,6 +1108,25 @@ mod tests {
     }
 
     #[test]
+    fn migrate_player_surface() {
+        let settings = serde_json::from_str::<AppSettings>(r#"{"translucent_lyric_player":true}"#)
+            .unwrap()
+            .normalized();
+        assert_eq!(
+            settings.lyric_player_surface.material,
+            PlayerMaterial::Frosted
+        );
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("translucent_lyric_player"));
+        assert_eq!(
+            serde_json::from_str::<AppSettings>(&saved)
+                .unwrap()
+                .lyric_player_surface,
+            settings.lyric_player_surface
+        );
+    }
+
+    #[test]
     fn missing_settings_fields_use_defaults() {
         let settings: AppSettings = serde_json::from_str("{}").expect("deserialize defaults");
         assert_eq!(settings.shortcuts, Shortcuts::default());
@@ -1062,6 +1146,9 @@ mod tests {
         assert_eq!(settings.ui_font_scale, UiFontScale::default());
         assert_eq!(settings.lyric_font_scale, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
+        assert_eq!(settings.lyric_player_bar, LyricPlayerBar::Fixed);
+        assert_eq!(settings.lyric_player_duration_ms, 100);
+        assert_eq!(settings.lyric_player_surface, PlayerSurface::default());
         assert_eq!(settings.lyric_glow_percent, 65);
         assert_eq!(settings.lyric_background_blur_percent, 15);
         assert_eq!(
@@ -1177,6 +1264,14 @@ mod tests {
             lyric_line_spacing: 0,
             lyric_glow_percent: 150,
             lyric_background_blur_percent: 0,
+            lyric_player_bar: LyricPlayerBar::Pinned,
+            lyric_player_duration_ms: u32::MAX,
+            lyric_player_surface: PlayerSurface {
+                material: PlayerMaterial::Acrylic,
+                acrylic_opacity: 42,
+                ..PlayerSurface::default()
+            },
+            legacy_translucent_player: false,
             lyric_transition: LyricTransition {
                 duration_ms: u32::MAX,
                 ..LyricTransition::default()
@@ -1218,6 +1313,7 @@ mod tests {
         assert_eq!(settings.lyric_line_spacing, MIN_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 100);
         assert_eq!(settings.lyric_background_blur_percent, 1);
+        assert_eq!(settings.lyric_player_duration_ms, MAX_LYRIC_TRANSITION_MS);
         assert_eq!(
             settings.lyric_transition.duration_ms,
             MAX_LYRIC_TRANSITION_MS
@@ -1331,6 +1427,14 @@ mod tests {
             lyric_line_spacing: 80,
             lyric_glow_percent: 50,
             lyric_background_blur_percent: 12,
+            lyric_player_bar: LyricPlayerBar::AutoHide,
+            lyric_player_duration_ms: 175,
+            lyric_player_surface: PlayerSurface {
+                material: PlayerMaterial::Acrylic,
+                acrylic_opacity: 42,
+                ..PlayerSurface::default()
+            },
+            legacy_translucent_player: false,
             lyric_transition: LyricTransition {
                 style: LyricTransitionStyle::Slide,
                 curve: LyricTransitionCurve::Linear,
@@ -1347,6 +1451,7 @@ mod tests {
                 seek_forward_shortcut: Some("shift-right".into()),
                 previous_track_shortcut: Some("shift-left".into()),
                 next_track_shortcut: Some("ctrl-;".into()),
+                open_settings_shortcut: Some("alt-,".into()),
             },
             playback_quality: Quality::HiRes,
             sync_playback_history: false,

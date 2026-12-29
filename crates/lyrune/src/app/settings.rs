@@ -27,12 +27,13 @@ use super::{
 use crate::design::{self, ButtonLabel as _, ColorTheme, TEXT_BASE, TEXT_SM, TEXT_XS, text_scale};
 use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::settings::{
-    AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricTransition, LyricTransitionCurve,
-    LyricTransitionStyle, MAX_IMAGE_CACHE_CAPACITY, MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
-    MAX_LYRIC_SCALE_PERCENT, MAX_LYRIC_TRANSITION_MS, MAX_NAVIGATION_HISTORY_LIMIT,
-    MAX_UI_SCALE_PERCENT, MIN_SCALE_PERCENT, MIN_UI_SCALE_PERCENT, ShortcutAction, Shortcuts,
-    TrayIconStyle, UiFontScale, WindowDecoration, default_lyric_font_families,
-    default_monospace_font_families, default_ui_font_families, parse_font_families, parse_shortcut,
+    AppSettings, ColorThemeMode, FrameRate, HomeEntry, LyricPlayerBar, LyricTransition,
+    LyricTransitionCurve, LyricTransitionStyle, MAX_IMAGE_CACHE_CAPACITY,
+    MAX_LYRIC_BACKGROUND_BLUR_PERCENT, MAX_LYRIC_SCALE_PERCENT, MAX_LYRIC_TRANSITION_MS,
+    MAX_NAVIGATION_HISTORY_LIMIT, MAX_UI_SCALE_PERCENT, MIN_SCALE_PERCENT, MIN_UI_SCALE_PERCENT,
+    PlayerMaterial, PlayerSurface, ShortcutAction, Shortcuts, TrayIconStyle, UiFontScale,
+    WindowDecoration, default_lyric_font_families, default_monospace_font_families,
+    default_ui_font_families, parse_font_families, parse_shortcut,
 };
 
 struct SettingsInputs {
@@ -50,7 +51,11 @@ struct SettingsInputs {
     lyric_glow: Entity<InputState>,
     lyric_background_blur: Entity<InputState>,
     lyric_transition_duration: Entity<InputState>,
-    duration_slider: Entity<SliderState>,
+    lyric_player_duration: Entity<InputState>,
+    solid_tint: Entity<SliderState>,
+    acrylic_opacity: Entity<SliderState>,
+    frosted_opacity: Entity<SliderState>,
+    frosted_blur: Entity<SliderState>,
 }
 
 impl SettingsInputs {
@@ -129,6 +134,16 @@ impl SettingsInputs {
         };
         let mut ui_scale_input =
             |value| bounded_input(value, MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT);
+        let surface = settings.lyric_player_surface;
+        let slider = |value: u32, min: u32, max: u32, cx: &mut App| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(min as f32)
+                    .max(max as f32)
+                    .step(1.)
+                    .default_value(value as f32)
+            })
+        };
         Self {
             ui_font: ui_font_input,
             monospace_font: monospace_font_input,
@@ -147,18 +162,25 @@ impl SettingsInputs {
                 1,
                 MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
             ),
+            lyric_player_duration: bounded_input(
+                settings.lyric_player_duration_ms,
+                0,
+                MAX_LYRIC_TRANSITION_MS,
+            ),
             lyric_transition_duration: bounded_input(
                 settings.lyric_transition.duration_ms,
                 0,
                 MAX_LYRIC_TRANSITION_MS,
             ),
-            duration_slider: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(MAX_LYRIC_TRANSITION_MS as f32)
-                    .step(20.)
-                    .default_value(settings.lyric_transition.duration_ms as f32)
-            }),
+            solid_tint: slider(surface.solid_tint, 0, 100, cx),
+            acrylic_opacity: slider(surface.acrylic_opacity, 0, 100, cx),
+            frosted_opacity: slider(surface.frosted_opacity, 0, 100, cx),
+            frosted_blur: slider(
+                surface.frosted_blur,
+                1,
+                MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
+                cx,
+            ),
         }
     }
 
@@ -198,6 +220,9 @@ pub(super) enum SettingsAction {
     ProgressRate(FrameRate),
     HighlightRate(FrameRate),
     ScrollRate(FrameRate),
+    LyricPlayerBar(LyricPlayerBar),
+    PlayerSurface(PlayerSurface),
+    LyricPlayerDuration(u32),
     LyricTransition(LyricTransition),
     AudioCacheLimit(u64),
     ImageCacheCapacity(usize),
@@ -259,6 +284,7 @@ impl ShortcutAction {
             Self::SeekForward => "快进 5 秒",
             Self::PreviousTrack => "上一首",
             Self::NextTrack => "下一首",
+            Self::OpenSettings => "打开设置",
         }
     }
 }
@@ -268,6 +294,7 @@ pub(super) struct SettingsPage {
     settings_inputs: SettingsInputs,
     pub(super) settings_scroll_handle: ScrollHandle,
     pub(super) tab: SettingsTab,
+    show_animation_options: bool,
     shortcut_focus: FocusHandle,
     shortcut_recording: Option<(ShortcutAction, Subscription)>,
     shortcut_error: Option<(ShortcutAction, String)>,
@@ -303,6 +330,7 @@ impl SettingsPage {
             settings_inputs,
             settings_scroll_handle,
             tab,
+            show_animation_options: false,
             shortcut_focus: cx.focus_handle(),
             shortcut_recording: None,
             shortcut_error: None,
@@ -339,20 +367,26 @@ impl SettingsPage {
             &self.settings_inputs.lyric_glow,
             &self.settings_inputs.lyric_background_blur,
             &self.settings_inputs.lyric_transition_duration,
+            &self.settings_inputs.lyric_player_duration,
         ] {
             input.update(cx, |input, cx| input.attach_window(window, cx));
         }
-        self._input_subscriptions.push(cx.subscribe_in(
-            &self.settings_inputs.duration_slider,
-            window,
-            |this, _, event: &SliderEvent, window, cx| {
-                let (value, commit) = match event {
-                    SliderEvent::Change(value) => (value, false),
-                    SliderEvent::Release(value) => (value, true),
-                };
-                this.set_duration(value.end() as u32, commit, window, cx);
-            },
-        ));
+        for slider in [
+            &self.settings_inputs.solid_tint,
+            &self.settings_inputs.acrylic_opacity,
+            &self.settings_inputs.frosted_opacity,
+            &self.settings_inputs.frosted_blur,
+        ] {
+            self._input_subscriptions.push(cx.subscribe(
+                slider,
+                |this, _, event: &SliderEvent, cx| {
+                    if matches!(event, SliderEvent::Release(_)) {
+                        cx.emit(SettingsAction::PlayerSurface(this.player_surface(cx)));
+                    }
+                    cx.notify();
+                },
+            ));
+        }
         type ApplyNumberSetting = fn(&mut SettingsPage, &mut Window, &mut Context<SettingsPage>);
         let numeric_inputs: [(_, _, _, ApplyNumberSetting); _] = [
             (
@@ -414,6 +448,12 @@ impl SettingsPage {
                 1.,
                 1.,
                 Self::apply_lyric_background_settings,
+            ),
+            (
+                &self.settings_inputs.lyric_player_duration,
+                10.,
+                0.,
+                Self::apply_player_duration,
             ),
             (
                 &self.settings_inputs.lyric_transition_duration,
@@ -659,45 +699,46 @@ impl SettingsPage {
         });
     }
 
-    fn apply_lyric_transition_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = &self.settings_inputs.lyric_transition_duration;
+    fn read_duration(
+        input: &Entity<InputState>,
+        current: u32,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> u32 {
         let duration = input
             .read(cx)
             .value()
             .parse::<u32>()
-            .unwrap_or(
-                self.preferences
-                    .read(cx)
-                    .settings
-                    .lyric_transition
-                    .duration_ms,
-            )
+            .unwrap_or(current)
             .min(MAX_LYRIC_TRANSITION_MS);
-        self.settings_inputs
-            .duration_slider
-            .update(cx, |slider, cx| {
-                slider.set_value(duration as f32, window, cx);
-            });
-        self.set_duration(duration, true, window, cx);
+        input.update(cx, |input, cx| {
+            input.set_value(duration.to_string(), window, cx)
+        });
+        duration
     }
 
-    fn set_duration(
-        &self,
-        duration_ms: u32,
-        commit: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.settings_inputs
-            .lyric_transition_duration
-            .update(cx, |input, cx| {
-                input.set_value(duration_ms.to_string(), window, cx);
-            });
-        if commit {
-            let mut transition = self.preferences.read(cx).settings.lyric_transition;
-            transition.duration_ms = duration_ms;
-            cx.emit(SettingsAction::LyricTransition(transition));
+    fn apply_player_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.preferences.read(cx).settings.lyric_player_duration_ms;
+        let duration = Self::read_duration(
+            &self.settings_inputs.lyric_player_duration,
+            current,
+            window,
+            cx,
+        );
+        if current != duration {
+            cx.emit(SettingsAction::LyricPlayerDuration(duration));
         }
+    }
+
+    fn apply_lyric_transition_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut transition = self.preferences.read(cx).settings.lyric_transition;
+        transition.duration_ms = Self::read_duration(
+            &self.settings_inputs.lyric_transition_duration,
+            transition.duration_ms,
+            window,
+            cx,
+        );
+        cx.emit(SettingsAction::LyricTransition(transition));
     }
 
     fn apply_font_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1161,10 +1202,133 @@ impl SettingsPage {
             )
     }
 
+    fn player_surface(&self, cx: &App) -> PlayerSurface {
+        let inputs = &self.settings_inputs;
+        let value = |slider: &Entity<SliderState>| slider.read(cx).value().end().round() as u32;
+        PlayerSurface {
+            material: self
+                .preferences
+                .read(cx)
+                .settings
+                .lyric_player_surface
+                .material,
+            solid_tint: value(&inputs.solid_tint),
+            acrylic_opacity: value(&inputs.acrylic_opacity),
+            frosted_opacity: value(&inputs.frosted_opacity),
+            frosted_blur: value(&inputs.frosted_blur),
+        }
+    }
+
+    fn render_player_options(&self, cx: &Context<Self>) -> Div {
+        let settings = &self.preferences.read(cx).settings;
+        let scale = text_scale(cx);
+        let inputs = &self.settings_inputs;
+        let surface = self.player_surface(cx);
+        let modes = [
+            (LyricPlayerBar::Fixed, "始终显示"),
+            (LyricPlayerBar::Pinned, "固定（带箭头）"),
+            (LyricPlayerBar::AutoHide, "自动收起"),
+        ]
+        .map(|(mode, label)| {
+            choice_card(label, label, settings.lyric_player_bar == mode, cx)
+                .h(px(40.))
+                .text_size(TEXT_SM * scale.body)
+                .child(label)
+                .on_click(
+                    cx.listener(move |_, _, _, cx| cx.emit(SettingsAction::LyricPlayerBar(mode))),
+                )
+        });
+        let materials = [
+            (PlayerMaterial::Solid, "纯色"),
+            (PlayerMaterial::Acrylic, "亚克力"),
+            (PlayerMaterial::Frosted, "磨砂玻璃"),
+        ]
+        .map(|(material, label)| {
+            choice_card(label, label, surface.material == material, cx)
+                .h(px(40.))
+                .text_size(TEXT_SM * scale.body)
+                .debug_selector(move || label.into())
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.emit(SettingsAction::PlayerSurface(PlayerSurface {
+                        material,
+                        ..this.player_surface(cx)
+                    }));
+                }))
+        });
+        let slider = |label: &'static str, state: &Entity<SliderState>| {
+            h_flex()
+                .gap_3()
+                .text_size(TEXT_SM * scale.body)
+                .child(div().w(px(104.)).child(label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(Slider::new(state).w_full().accessibility_label(label)),
+                )
+                .child(
+                    div()
+                        .w(px(48.))
+                        .text_right()
+                        .child(format!("{:.0}%", state.read(cx).value().end())),
+                )
+        };
+        let (description, controls) = match surface.material {
+            PlayerMaterial::Solid => (
+                "纯色底板遮住封面。调高浓度，底色会更接近主题色。",
+                v_flex().child(slider("主题色浓度", &inputs.solid_tint)),
+            ),
+            PlayerMaterial::Acrylic => (
+                "在歌词背景上叠加淡淡的主题色渐变。降低不透明度，可以透出更多封面色彩。",
+                v_flex().child(slider("不透明度", &inputs.acrylic_opacity)),
+            ),
+            PlayerMaterial::Frosted => (
+                "单独模糊播放栏下方的封面。模糊越强，颜色之间的过渡越柔和。",
+                v_flex()
+                    .gap_3()
+                    .child(slider("不透明度", &inputs.frosted_opacity))
+                    .child(slider("封面模糊", &inputs.frosted_blur)),
+            ),
+        };
+        v_flex()
+            .gap_3()
+            .child(grid(3).gap(px(10.)).children(modes))
+            .child(hint(
+                "用箭头切换固定和自动收起。移到窗口底部可唤出播放栏。",
+                cx,
+            ))
+            .when(
+                settings.lyric_player_bar != LyricPlayerBar::Fixed,
+                |options| {
+                    options.child(
+                        h_flex()
+                            .gap_3()
+                            .text_size(TEXT_SM * scale.body)
+                            .child("收起与唤出时长")
+                            .child(
+                                NumberInput::new(&inputs.lyric_player_duration)
+                                    .accessibility_label("播放栏动画时长（毫秒）")
+                                    .stepper(false)
+                                    .flex_none()
+                                    .w(px(88.))
+                                    .h(px(36.))
+                                    .suffix(hint("ms", cx).pr_2()),
+                            )
+                            .child(hint("默认 100 ms，设为 0 可关闭动画。", cx)),
+                    )
+                },
+            )
+            .child(grid(3).gap(px(10.)).children(materials))
+            .child(hint(description, cx))
+            .child(controls)
+    }
+
     fn render_lyrics(&self, cx: &Context<Self>) -> Div {
         let scale = text_scale(cx);
         let inputs = &self.settings_inputs;
-        let selected = self.preferences.read(cx).settings.lyric_transition;
+        let settings = &self.preferences.read(cx).settings;
+        let selected = settings.lyric_transition;
         let styles = [
             (LyricTransitionStyle::Reveal, "揭幕式", "内容原地显现"),
             (LyricTransitionStyle::Slide, "吸附式", "整页向上滑入"),
@@ -1255,22 +1419,33 @@ impl SettingsPage {
             )
             .child(
                 section(cx)
-                    .child(heading(MediaIcon::Motion, "展开与收起", cx))
-                    .child(grid(2).gap(px(10.)).children(styles))
-                    .child(grid(4).gap(px(10.)).children(curves))
                     .child(
                         h_flex()
-                            .gap_4()
-                            .pt_1()
+                            .justify_between()
+                            .child(heading(MediaIcon::Motion, "展开与收起", cx))
+                            .child(
+                                Button::new("animation-options")
+                                    .ghost()
+                                    .debug_selector(|| "animation-options".into())
+                                    .sized_label(
+                                        if self.show_animation_options {
+                                            "收起选项"
+                                        } else {
+                                            "高级选项"
+                                        },
+                                        TEXT_SM * scale.body,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_animation_options = !this.show_animation_options;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_3()
                             .text_size(TEXT_SM * scale.body)
                             .child("时长")
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Slider::new(&inputs.duration_slider)
-                                        .w_full()
-                                        .accessibility_label("动画时长"),
-                                ),
-                            )
                             .child(
                                 NumberInput::new(&inputs.lyric_transition_duration)
                                     .accessibility_label("动画时长（毫秒）")
@@ -1279,9 +1454,19 @@ impl SettingsPage {
                                     .w(px(88.))
                                     .h(px(36.))
                                     .suffix(hint("ms", cx).pr_2()),
-                            ),
+                            )
+                            .child(hint("推荐 100 ms，设为 0 可关闭动画。", cx)),
                     )
-                    .child(hint("时长设为 0 可关闭动画。", cx)),
+                    .when(self.show_animation_options, |section| {
+                        section
+                            .child(grid(2).gap(px(10.)).children(styles))
+                            .child(grid(4).gap(px(10.)).children(curves))
+                    }),
+            )
+            .child(
+                section(cx)
+                    .child(heading(MediaIcon::Waveform, "歌词页播放栏", cx))
+                    .child(self.render_player_options(cx)),
             )
     }
 
@@ -1423,6 +1608,7 @@ impl SettingsPage {
                         ShortcutAction::TogglePlayback => MediaIcon::Play,
                         ShortcutAction::PreviousTrack => MediaIcon::SkipBack,
                         ShortcutAction::NextTrack => MediaIcon::SkipForward,
+                        ShortcutAction::OpenSettings => MediaIcon::Settings,
                     };
                     let recording = self
                         .shortcut_recording
@@ -1546,6 +1732,7 @@ impl SettingsPage {
                                 &[
                                     ShortcutAction::NavigateBack,
                                     ShortcutAction::NavigateForward,
+                                    ShortcutAction::OpenSettings,
                                 ],
                             )),
                     ),
@@ -1734,6 +1921,21 @@ impl LyruneView {
                 self.set_lyric_highlight_frame_rate(*rate, window, cx)
             }
             SettingsAction::ScrollRate(rate) => self.set_lyric_scroll_frame_rate(*rate, window, cx),
+            SettingsAction::LyricPlayerBar(mode) => self.set_lyric_player_bar(*mode, cx),
+            SettingsAction::LyricPlayerDuration(duration) => {
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.lyric_player_duration_ms = *duration;
+                    cx.notify();
+                });
+                self.preferences.read(cx).save();
+            }
+            SettingsAction::PlayerSurface(surface) => {
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.lyric_player_surface = *surface;
+                    cx.notify();
+                });
+                self.preferences.read(cx).save();
+            }
             SettingsAction::LyricTransition(transition) => {
                 if self.preferences.read(cx).settings.lyric_transition == *transition {
                     return;
@@ -2090,7 +2292,6 @@ mod tests {
     };
     use gpui_component::{
         input::{InputEvent, InputState},
-        slider::SliderEvent,
         v_flex,
     };
 
@@ -2196,6 +2397,8 @@ mod tests {
         cx.simulate_mouse_down(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
         let tab_focus = cx.update(|window, cx| window.focused(cx).unwrap());
         cx.simulate_mouse_up(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_keystrokes("ctrl-,");
+        assert_eq!(dispatched.take(), Some(ShortcutAction::OpenSettings));
         cx.simulate_keystrokes("space");
         assert_eq!(dispatched.take(), Some(ShortcutAction::TogglePlayback));
         assert!(!cx.update(|window, _| tab_focus.is_focused(window)));
@@ -2435,7 +2638,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn test_lyric_transition_controls(cx: &mut TestAppContext) {
+    fn test_player_surface_controls(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let preferences = cx.new(|_| Preferences {
             settings: AppSettings::default(),
@@ -2449,17 +2652,74 @@ mod tests {
         });
         let (page, cx) =
             cx.add_window_view(|window, cx| new_settings_page(preferences.clone(), window, cx));
-        let (slider, input) = page.update(cx, |page, cx| {
+        let slider = page.update(cx, |page, cx| {
             page.tab = SettingsTab::Lyrics;
             cx.notify();
-            (
-                page.settings_inputs.duration_slider.clone(),
-                page.settings_inputs.lyric_transition_duration.clone(),
-            )
+            page.settings_inputs.acrylic_opacity.clone()
         });
         let saved = preferences.clone();
         let _subscription = cx.update(|_, cx| {
             cx.subscribe(&page, move |_, event: &SettingsAction, cx| {
+                if let SettingsAction::PlayerSurface(surface) = event {
+                    saved.update(cx, |prefs, cx| {
+                        prefs.settings.lyric_player_surface = *surface;
+                        cx.notify();
+                    });
+                }
+            })
+        });
+        cx.simulate_resize(gpui::size(px(800.), px(1200.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let acrylic = cx.debug_bounds("亚克力").unwrap();
+        cx.simulate_click(acrylic.center(), gpui::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| {
+            slider.update(cx, |state, cx| {
+                state.set_value(68., window, cx);
+                cx.emit(gpui_component::slider::SliderEvent::Release(68_f32.into()));
+            })
+        });
+        let surface = preferences.read_with(cx, |prefs, _| prefs.settings.lyric_player_surface);
+        assert_eq!(surface.acrylic_opacity, 68);
+        for label in ["磨砂玻璃", "纯色", "亚克力"] {
+            let bounds = cx.debug_bounds(label).unwrap();
+            cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let surface = preferences.read_with(cx, |prefs, _| prefs.settings.lyric_player_surface);
+        assert_eq!(surface.material, crate::settings::PlayerMaterial::Acrylic);
+        assert_eq!(surface.acrylic_opacity, 68);
+        assert_eq!(surface.frosted_opacity, 50);
+    }
+
+    #[gpui::test]
+    fn test_lyric_transition_controls(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let preferences = cx.new(|_| Preferences {
+            settings: serde_json::from_str(r#"{"lyric_player_bar":"auto-hide"}"#).unwrap(),
+            fonts: AppFonts {
+                ui: font(".SystemUIFont"),
+                monospace: font(".SystemUIFont"),
+                lyrics: font(".SystemUIFont"),
+            },
+            color_theme: ColorTheme::default(),
+            writer: None,
+        });
+        let (page, cx) =
+            cx.add_window_view(|window, cx| new_settings_page(preferences.clone(), window, cx));
+        let input = page.update(cx, |page, cx| {
+            page.tab = SettingsTab::Lyrics;
+            cx.notify();
+            page.settings_inputs.lyric_transition_duration.clone()
+        });
+        let saved = preferences.clone();
+        let _subscription = cx.update(|_, cx| {
+            cx.subscribe(&page, move |_, event: &SettingsAction, cx| {
+                if let SettingsAction::LyricPlayerDuration(value) = event {
+                    saved.update(cx, |prefs, _| {
+                        prefs.settings.lyric_player_duration_ms = *value
+                    });
+                }
                 if let SettingsAction::LyricTransition(value) = event {
                     saved.update(cx, |prefs, cx| {
                         prefs.settings.lyric_transition = *value;
@@ -2470,29 +2730,48 @@ mod tests {
         });
         cx.simulate_resize(gpui::size(px(800.), px(1000.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(320_f32.into())));
-        assert_eq!(
-            input.read_with(cx, |input, _| input.value().to_string()),
-            "320"
-        );
+        assert!(cx.debug_bounds("二次缓出").is_none());
+        let bar_input = page.read_with(cx, |page, _| {
+            page.settings_inputs.lyric_player_duration.clone()
+        });
+        cx.update(|window, cx| {
+            bar_input.update(cx, |input, cx| {
+                input.set_value("175", window, cx);
+                cx.emit(InputEvent::Blur);
+            })
+        });
         assert_eq!(
             preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
             480
         );
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(320_f32.into())));
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("100", window, cx);
+                cx.emit(InputEvent::Blur);
+            })
+        });
+        let options = cx.debug_bounds("animation-options").unwrap();
+        cx.simulate_click(options.center(), gpui::Modifiers::none());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let curve = cx.debug_bounds("二次缓出").unwrap();
         cx.simulate_click(curve.center(), gpui::Modifiers::none());
         let transition = preferences.read_with(cx, |p, _| p.settings.lyric_transition);
         assert_eq!(transition.curve, LyricTransitionCurve::EaseOutQuad);
-        assert_eq!(transition.duration_ms, 320);
+        assert_eq!(transition.duration_ms, 100);
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_player_duration_ms),
+            175
+        );
         cx.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("0", window, cx);
                 cx.emit(InputEvent::Blur);
             })
         });
-        assert_eq!(slider.read_with(cx, |slider, _| slider.value().end()), 0.);
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
+            0
+        );
     }
 
     #[gpui::test]

@@ -19,9 +19,9 @@ use super::progress_view::{PlaybackProgressView, ProgressInput};
 use super::{LyruneView, PLAYER_BAR_HEIGHT};
 use crate::design::{ButtonLabel as _, ColorTheme, TEXT_BASE, TEXT_SM, TEXT_XS, text_scale};
 use crate::http::CachedImageFile;
-use crate::icons::{MediaIcon, media_icon, media_icon_hsla};
+use crate::icons::{MediaIcon, media_icon, media_icon_hsla, tinted_media_icon};
 use crate::library::format_duration;
-use crate::settings::RepeatMode;
+use crate::settings::{LyricPlayerBar, RepeatMode};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct PlayerInput {
@@ -39,11 +39,14 @@ pub(super) struct PlayerInput {
     pub(super) volume: f32,
     pub(super) color_theme: ColorTheme,
     pub(super) expanded: bool,
+    lyric_bar_toggle: Option<LyricPlayerBar>,
     pub(super) quality_menu_open: bool,
 }
 
 pub(super) enum PlayerAction {
     ToggleLyrics,
+    QueueOpen(bool),
+    SetLyricBar(LyricPlayerBar),
     Album(SearchAlbum),
     Artist(SearchArtist),
     ToggleLike,
@@ -117,6 +120,7 @@ impl PlayerControlsView {
                 volume,
                 color_theme,
                 expanded: false,
+                lyric_bar_toggle: None,
                 quality_menu_open: false,
             },
             next_hovered: false,
@@ -277,17 +281,53 @@ impl PlayerControlsView {
             .into_any_element()
     }
 
+    fn lyric_player_toggle(&self, mode: LyricPlayerBar, cx: &Context<Self>) -> Div {
+        let (icon, label, next) = match mode {
+            LyricPlayerBar::AutoHide => {
+                (MediaIcon::ChevronUp, "固定播放栏", LyricPlayerBar::Pinned)
+            }
+            _ => (
+                MediaIcon::ChevronDown,
+                "自动收起播放栏",
+                LyricPlayerBar::AutoHide,
+            ),
+        };
+        div()
+            .absolute()
+            .top(px(-36.))
+            .left(relative(0.5))
+            .ml(-px(22.))
+            .occlude()
+            .child(
+                Button::new("toggle-lyric-player")
+                    .debug_selector(|| "toggle-lyric-player".into())
+                    .ghost()
+                    .w(px(44.))
+                    .h(px(24.))
+                    .rounded_full()
+                    .bg(cx.theme().foreground.opacity(0.06))
+                    .p_0()
+                    .tooltip(label)
+                    .child(tinted_media_icon(icon, cx.theme().foreground, px(18.)))
+                    .on_click(
+                        cx.listener(move |_, _, _, cx| cx.emit(PlayerAction::SetLyricBar(next))),
+                    ),
+            )
+    }
+
     fn render_queue(&self, icon_foreground: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let tracks = self.queue_tracks.clone();
         let scroll = self.queue_scroll.clone();
         let current_mid = self.track.as_ref().map(|track| track.mid.clone());
         let controls = cx.entity().downgrade();
+        let queue_owner = controls.clone();
         let open_tracks = tracks.clone();
         let open_track = self.track.clone();
         let open_scroll = scroll.clone();
         Popover::new("playback-queue")
             .anchor(Anchor::BottomRight)
-            .on_open_change(move |open, _, _| {
+            .on_open_change(move |open, _, cx| {
+                let _ = queue_owner.update(cx, |_, cx| cx.emit(PlayerAction::QueueOpen(*open)));
                 if *open
                     && let Some(current) = &open_track
                     && let Some(index) = open_tracks
@@ -673,8 +713,13 @@ impl Render for PlayerControlsView {
             )
             .child(
                 v_flex()
+                    .relative()
+                    .h_full()
                     .flex_1()
                     .min_w(px(280.))
+                    .when_some(self.input.lyric_bar_toggle, |column, mode| {
+                        column.child(self.lyric_player_toggle(mode, cx))
+                    })
                     .items_center()
                     .justify_center()
                     .child(
@@ -724,6 +769,7 @@ impl Render for PlayerControlsView {
                             )
                             .child(
                                 Button::new("play-pause")
+                                    .debug_selector(|| "play-pause".into())
                                     .primary()
                                     .rounded(px(999.))
                                     .size(px(48.))
@@ -860,6 +906,11 @@ impl LyruneView {
         cx: &mut Context<Self>,
     ) {
         match action {
+            PlayerAction::SetLyricBar(mode) => self.set_lyric_player_bar(*mode, cx),
+            PlayerAction::QueueOpen(open) => {
+                self.queue_open = *open;
+                cx.notify();
+            }
             PlayerAction::ToggleLyrics => {
                 self.set_cover_backdrop_expanded(!self.cover_backdrop_expanded, window, cx)
             }
@@ -1008,6 +1059,7 @@ impl LyruneView {
         waiting: bool,
         cover: Option<Arc<RenderImage>>,
         foreground: Hsla,
+        background: Background,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1024,6 +1076,7 @@ impl LyruneView {
             frame_rate: preferences.settings.progress_frame_rate,
             font: preferences.fonts.monospace.clone(),
             foreground,
+            player_toggle_visible: self.show_lyric_player_toggle(cx),
         };
         let position = if waiting {
             self.progress.read(cx).position()
@@ -1061,6 +1114,9 @@ impl LyruneView {
             volume: preferences.settings.volume,
             color_theme: preferences.color_theme,
             expanded: self.cover_backdrop_expanded,
+            lyric_bar_toggle: self
+                .show_lyric_player_toggle(cx)
+                .then_some(preferences.settings.lyric_player_bar),
             quality_menu_open: self.quality_menu_open,
         };
         self.progress.update(cx, |progress, cx| {
@@ -1083,7 +1139,7 @@ impl LyruneView {
             self.player_controls
                 .update(cx, |view, cx| view.set_queue(queue_version, tracks, cx));
         }
-        player_bar(&self.progress, &self.player_controls, cx.theme().group_box)
+        player_bar(&self.progress, &self.player_controls, background)
     }
 }
 
@@ -1091,7 +1147,7 @@ impl LyruneView {
 fn player_bar(
     progress: &Entity<PlaybackProgressView>,
     controls: &Entity<PlayerControlsView>,
-    background: Hsla,
+    background: Background,
 ) -> AnyElement {
     div()
         .relative()
@@ -1133,7 +1189,38 @@ mod tests {
                 self.controls
                     .update(cx, |view, cx| view.set_input(None, input, cx));
             }
-            player_bar(&self.progress, &self.controls, cx.theme().group_box)
+            player_bar(&self.progress, &self.controls, cx.theme().group_box.into())
+        }
+    }
+
+    #[gpui::test]
+    fn lyric_toggle_aligns_with_play_button(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(|cx| gpui_base::set_smooth_scrolling(true, cx));
+        let progress = cx.new(|cx| PlaybackProgressView::new(None, font(".SystemUIFont"), cx));
+        let controls = cx
+            .new(|cx| PlayerControlsView::new(0.5, ColorTheme::default(), Quality::default(), cx));
+        controls.update(cx, |view, _| {
+            view.input.lyric_bar_toggle = Some(super::LyricPlayerBar::Pinned)
+        });
+        let (_, cx) = cx.add_window_view(|_, _| TestPlayerBar {
+            progress,
+            controls,
+            next_input: None,
+        });
+        for width in [800., 960., 1280., 1828.] {
+            cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(720.)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let play = cx.debug_bounds("play-pause").unwrap();
+            let toggle = cx.debug_bounds("toggle-lyric-player").unwrap();
+            assert!(
+                toggle.bottom() <= play.center().y - gpui::px(68.),
+                "{toggle:?} {play:?}"
+            );
+            assert!(
+                (play.center().x - toggle.center().x).abs() <= gpui::px(1.),
+                "{width}: {play:?} {toggle:?}"
+            );
         }
     }
 

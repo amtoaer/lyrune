@@ -59,8 +59,8 @@ use crate::icons::{MediaIcon, tinted_media_icon};
 use crate::lyrics_cache::LyricDiskCache;
 use crate::runtime::RUNTIME;
 use crate::settings::{
-    AppSettings, CdnCacheStore, LyricTransitionStyle, PersistedWindowSize, ShortcutAction,
-    Shortcuts, WindowDecoration,
+    AppSettings, CdnCacheStore, LyricPlayerBar, LyricTransitionStyle, PersistedWindowSize,
+    PlayerMaterial, PlayerSurface, ShortcutAction, Shortcuts, WindowDecoration,
 };
 use crate::singleflight::SingleFlight;
 use crate::update::AvailableUpdate;
@@ -76,6 +76,38 @@ const WINDOW_CONTROL_SIZE: f32 = 36.;
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = lyrune, no_json)]
 struct RunShortcut(ShortcutAction);
+
+fn player_background(surface: PlayerSurface, progress: f32, cx: &App) -> Background {
+    let tint = cx.theme().group_box;
+    if progress == 0. {
+        return tint.into();
+    }
+    match surface.material {
+        PlayerMaterial::Solid => {
+            let strength = surface.solid_tint as f32 * 0.002 * progress;
+            tint.blend(cx.theme().primary.opacity(strength)).into()
+        }
+        PlayerMaterial::Acrylic => {
+            let opacity = surface.acrylic_opacity as f32 / 100.;
+            let base = tint.blend(cx.theme().primary.opacity(0.12 * progress));
+            linear_gradient(
+                125.,
+                linear_color_stop(base.opacity(1. - (1. - opacity) * progress), 0.),
+                linear_color_stop(tint.opacity(1. - (1. - opacity) * progress), 1.),
+            )
+        }
+        PlayerMaterial::Frosted => {
+            let opacity = surface.frosted_opacity as f32 / 100.;
+            let base = 1. - (1. - opacity) * progress;
+            let variation = opacity.min(1. - opacity) * 0.2 * progress;
+            linear_gradient(
+                180.,
+                linear_color_stop(tint.opacity(base + variation), 0.),
+                linear_color_stop(tint.opacity(base - variation), 1.),
+            )
+        }
+    }
+}
 
 fn bind_shortcuts(shortcuts: &Shortcuts, previous: Option<&Shortcuts>, cx: &mut App) {
     let mut unbind = Vec::new();
@@ -211,7 +243,9 @@ pub struct LyruneView {
     pub(crate) playback: Entity<Playback>,
     protocol_client: Option<ProtocolClient>,
     quality_menu_open: bool,
+    queue_open: bool,
     // expanded 是用户目标，visible 包含过渡动画，fully_expanded 用于跳过被遮挡的主页面渲染。
+    lyric_player_revealed: bool,
     cover_backdrop_expanded: bool,
     cover_backdrop_visible: bool,
     cover_backdrop_fully_expanded: bool,
@@ -367,6 +401,8 @@ impl LyruneView {
             playback,
             protocol_client,
             quality_menu_open: false,
+            queue_open: false,
+            lyric_player_revealed: false,
             cover_backdrop_expanded: false,
             cover_backdrop_visible: false,
             cover_backdrop_fully_expanded: false,
@@ -760,6 +796,7 @@ impl LyruneView {
     ) {
         self.cover_backdrop_expanded = expanded;
         if !expanded {
+            self.lyric_player_revealed = false;
             self.cover_backdrop_fully_expanded = false;
         }
         if expanded && !self.cover_backdrop_visible {
@@ -906,6 +943,7 @@ impl LyruneView {
             scroll_frame_rate: settings.lyric_scroll_frame_rate,
             waiting,
             advancing: !waiting && playback.is_advancing(),
+            auto_hide_player: settings.lyric_player_bar == LyricPlayerBar::AutoHide,
             expanded: self.cover_backdrop_expanded,
             visible: self.cover_backdrop_visible,
         };
@@ -914,24 +952,79 @@ impl LyruneView {
             .update(cx, |view, cx| view.set_input(input, position, cx));
     }
 
+    fn set_lyric_player_bar(&mut self, mode: LyricPlayerBar, cx: &mut Context<Self>) {
+        self.lyric_player_revealed = false;
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.settings.lyric_player_bar = mode;
+            cx.notify();
+        });
+        self.preferences.read(cx).save();
+    }
+
+    fn show_lyric_player_toggle(&self, cx: &App) -> bool {
+        self.cover_backdrop_fully_expanded
+            && self.preferences.read(cx).settings.lyric_player_bar != LyricPlayerBar::Fixed
+    }
+
+    fn hide_lyric_player(&mut self, _: &MouseExitEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.lyric_player_revealed {
+            self.lyric_player_revealed = false;
+            cx.notify();
+        }
+    }
+
+    fn track_lyric_player(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.pressed_button.is_some() || self.quality_menu_open {
+            return;
+        }
+        let distance = window.viewport_size().height - event.position.y;
+        let threshold = if self.lyric_player_revealed {
+            PLAYER_BAR_HEIGHT + 52.
+        } else {
+            36.
+        };
+        let reveal = distance <= px(threshold);
+        if self.lyric_player_revealed != reveal {
+            self.lyric_player_revealed = reveal;
+            cx.notify();
+        }
+    }
+
     fn render_lyrics_layer(
         &self,
         available_height: Pixels,
         revealed_height: Pixels,
-        cx: &App,
+        cx: &Context<Self>,
     ) -> AnyElement {
-        if self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none() {
+        if revealed_height <= px(0.)
+            || (self.displayed_track.is_none() && self.playback.read(cx).state.track().is_none())
+        {
             return div().into_any_element();
         }
-        let style = self.preferences.read(cx).settings.lyric_transition.style;
+        let settings = &self.preferences.read(cx).settings;
+        let style = settings.lyric_transition.style;
+        let auto_hide = self.cover_backdrop_fully_expanded
+            && settings.lyric_player_bar == LyricPlayerBar::AutoHide;
+        let extension = if settings.lyric_player_surface.material != PlayerMaterial::Solid
+            || settings.lyric_player_bar != LyricPlayerBar::Fixed
+        {
+            px(PLAYER_BAR_HEIGHT)
+        } else {
+            px(0.)
+        };
         // 只有已展开的裁剪区域遮挡输入，透明的未展开区域仍交给普通页面。
         div()
             .id("cover-backdrop")
             .absolute()
             .left_0()
             .right_0()
-            .bottom(px(PLAYER_BAR_HEIGHT))
-            .h(available_height)
+            .bottom(px(PLAYER_BAR_HEIGHT) - extension)
+            .h(available_height + extension)
             .overflow_hidden()
             .child(
                 div()
@@ -939,7 +1032,12 @@ impl LyruneView {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .h(revealed_height)
+                    .h(revealed_height + extension)
+                    .when(auto_hide, |layer| {
+                        layer
+                            .on_mouse_move(cx.listener(Self::track_lyric_player))
+                            .on_mouse_exit(cx.listener(Self::hide_lyric_player))
+                    })
                     .overflow_hidden()
                     .occlude()
                     .child(
@@ -951,7 +1049,7 @@ impl LyruneView {
                                 LyricTransitionStyle::Reveal => layer.bottom_0(),
                                 LyricTransitionStyle::Slide => layer.top_0(),
                             })
-                            .h(available_height)
+                            .h(available_height + extension)
                             .child(
                                 self.lyrics_view
                                     .clone()
@@ -1063,6 +1161,51 @@ impl LyruneView {
             available_height - px(EDGE_TIME_LABEL_OFFSET),
             px(20.),
         );
+        let settings = &self.preferences.read(cx).settings;
+        let mode = settings.lyric_player_bar;
+        let surface = settings.lyric_player_surface;
+        let background = player_background(surface, expansion_progress, cx);
+        let hidden = self.cover_backdrop_fully_expanded
+            && mode == LyricPlayerBar::AutoHide
+            && !self.lyric_player_revealed
+            && !popover_open
+            && !self.queue_open;
+        let offset = transition(
+            ("lyric-player", "hidden"),
+            if hidden { 1. } else { 0. },
+            Transition::new(Duration::from_millis(u64::from(
+                settings.lyric_player_duration_ms,
+            ))),
+            window,
+            cx,
+        );
+        let player = self.render_player_bar(
+            waiting,
+            small_cover,
+            time_foreground,
+            background,
+            window,
+            cx,
+        );
+        let player = div()
+            .relative()
+            .w_full()
+            .h(px(PLAYER_BAR_HEIGHT))
+            .flex_shrink_0()
+            .top(px(PLAYER_BAR_HEIGHT + 44.) * offset)
+            .occlude()
+            .on_mouse_exit(cx.listener(Self::hide_lyric_player))
+            .when(
+                surface.material == PlayerMaterial::Frosted
+                    && surface.frosted_opacity < 100
+                    && expansion_progress > 0.,
+                |bar| {
+                    bar.child(self.lyrics_view.update(cx, |view, cx| {
+                        view.player_frost(surface.frosted_blur, window, cx)
+                    }))
+                },
+            )
+            .child(player);
         self.browser.update(cx, |browser, cx| {
             if browser.account_menu_open != self.account_menu_open {
                 browser.account_menu_open = self.account_menu_open;
@@ -1083,7 +1226,7 @@ impl LyruneView {
                 browser::browsing_area(&self.browser, window, cx)
             })
             .child(self.render_lyrics_layer(available_height, revealed_height, cx))
-            .child(self.render_player_bar(waiting, small_cover, time_foreground, window, cx))
+            .child(player)
             .when(popover_open, |this| {
                 this.child(
                     deferred(
@@ -1152,6 +1295,13 @@ impl Render for LyruneView {
                 })
                 .on_action(cx.listener(|this, action: &RunShortcut, window, cx| {
                     match action.0 {
+                        ShortcutAction::OpenSettings => {
+                            if this.cover_backdrop_expanded {
+                                this.set_cover_backdrop_expanded(false, window, cx);
+                            }
+                            this.browser
+                                .update(cx, |browser, cx| browser.show_settings(window, cx));
+                        }
                         ShortcutAction::NavigateBack => this
                             .browser
                             .update(cx, |browser, cx| browser.navigate_back(window, cx)),

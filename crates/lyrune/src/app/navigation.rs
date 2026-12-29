@@ -902,6 +902,10 @@ impl BrowserView {
     }
 
     pub(super) fn show_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.main_content, MainContent::Settings(_)) {
+            cx.emit(super::browser::BrowserEvent::CloseAccountMenu);
+            return;
+        }
         let target = NavigationPage::Settings {
             tab: SettingsTab::Appearance,
             scroll_offset: px(0.),

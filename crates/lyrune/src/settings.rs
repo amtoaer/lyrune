@@ -555,6 +555,7 @@ pub struct AppSettings {
     pub lyric_glow_percent: u32,
     pub lyric_background_blur_percent: u32,
     pub lyric_player_bar: LyricPlayerBar,
+    pub lyric_player_duration_ms: u32,
     pub lyric_player_surface: PlayerSurface,
     #[serde(rename = "translucent_lyric_player", skip_serializing)]
     legacy_translucent_player: bool,
@@ -605,6 +606,7 @@ impl Default for AppSettings {
             lyric_glow_percent: DEFAULT_LYRIC_GLOW_PERCENT,
             lyric_background_blur_percent: DEFAULT_LYRIC_BACKGROUND_BLUR_PERCENT,
             lyric_player_bar: LyricPlayerBar::Fixed,
+            lyric_player_duration_ms: 100,
             lyric_player_surface: PlayerSurface::default(),
             legacy_translucent_player: false,
             lyric_transition: LyricTransition::default(),
@@ -666,6 +668,7 @@ impl AppSettings {
         self.lyric_background_blur_percent = self
             .lyric_background_blur_percent
             .clamp(1, MAX_LYRIC_BACKGROUND_BLUR_PERCENT);
+        self.lyric_player_duration_ms = self.lyric_player_duration_ms.min(MAX_LYRIC_TRANSITION_MS);
         self.lyric_transition.duration_ms = self
             .lyric_transition
             .duration_ms
@@ -1144,6 +1147,7 @@ mod tests {
         assert_eq!(settings.lyric_font_scale, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_line_spacing, DEFAULT_SCALE_PERCENT);
         assert_eq!(settings.lyric_player_bar, LyricPlayerBar::Fixed);
+        assert_eq!(settings.lyric_player_duration_ms, 100);
         assert_eq!(settings.lyric_player_surface, PlayerSurface::default());
         assert_eq!(settings.lyric_glow_percent, 65);
         assert_eq!(settings.lyric_background_blur_percent, 15);
@@ -1261,6 +1265,7 @@ mod tests {
             lyric_glow_percent: 150,
             lyric_background_blur_percent: 0,
             lyric_player_bar: LyricPlayerBar::Pinned,
+            lyric_player_duration_ms: u32::MAX,
             lyric_player_surface: PlayerSurface {
                 material: PlayerMaterial::Acrylic,
                 acrylic_opacity: 42,
@@ -1308,6 +1313,7 @@ mod tests {
         assert_eq!(settings.lyric_line_spacing, MIN_SCALE_PERCENT);
         assert_eq!(settings.lyric_glow_percent, 100);
         assert_eq!(settings.lyric_background_blur_percent, 1);
+        assert_eq!(settings.lyric_player_duration_ms, MAX_LYRIC_TRANSITION_MS);
         assert_eq!(
             settings.lyric_transition.duration_ms,
             MAX_LYRIC_TRANSITION_MS
@@ -1422,6 +1428,7 @@ mod tests {
             lyric_glow_percent: 50,
             lyric_background_blur_percent: 12,
             lyric_player_bar: LyricPlayerBar::AutoHide,
+            lyric_player_duration_ms: 175,
             lyric_player_surface: PlayerSurface {
                 material: PlayerMaterial::Acrylic,
                 acrylic_opacity: 42,

@@ -51,6 +51,7 @@ struct SettingsInputs {
     lyric_glow: Entity<InputState>,
     lyric_background_blur: Entity<InputState>,
     lyric_transition_duration: Entity<InputState>,
+    lyric_player_duration: Entity<InputState>,
     solid_tint: Entity<SliderState>,
     acrylic_opacity: Entity<SliderState>,
     frosted_opacity: Entity<SliderState>,
@@ -161,6 +162,11 @@ impl SettingsInputs {
                 1,
                 MAX_LYRIC_BACKGROUND_BLUR_PERCENT,
             ),
+            lyric_player_duration: bounded_input(
+                settings.lyric_player_duration_ms,
+                0,
+                MAX_LYRIC_TRANSITION_MS,
+            ),
             lyric_transition_duration: bounded_input(
                 settings.lyric_transition.duration_ms,
                 0,
@@ -216,6 +222,7 @@ pub(super) enum SettingsAction {
     ScrollRate(FrameRate),
     LyricPlayerBar(LyricPlayerBar),
     PlayerSurface(PlayerSurface),
+    LyricPlayerDuration(u32),
     LyricTransition(LyricTransition),
     AudioCacheLimit(u64),
     ImageCacheCapacity(usize),
@@ -360,6 +367,7 @@ impl SettingsPage {
             &self.settings_inputs.lyric_glow,
             &self.settings_inputs.lyric_background_blur,
             &self.settings_inputs.lyric_transition_duration,
+            &self.settings_inputs.lyric_player_duration,
         ] {
             input.update(cx, |input, cx| input.attach_window(window, cx));
         }
@@ -440,6 +448,12 @@ impl SettingsPage {
                 1.,
                 1.,
                 Self::apply_lyric_background_settings,
+            ),
+            (
+                &self.settings_inputs.lyric_player_duration,
+                10.,
+                0.,
+                Self::apply_player_duration,
             ),
             (
                 &self.settings_inputs.lyric_transition_duration,
@@ -685,27 +699,45 @@ impl SettingsPage {
         });
     }
 
-    fn apply_lyric_transition_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = &self.settings_inputs.lyric_transition_duration;
+    fn read_duration(
+        input: &Entity<InputState>,
+        current: u32,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> u32 {
         let duration = input
             .read(cx)
             .value()
             .parse::<u32>()
-            .unwrap_or(
-                self.preferences
-                    .read(cx)
-                    .settings
-                    .lyric_transition
-                    .duration_ms,
-            )
+            .unwrap_or(current)
             .min(MAX_LYRIC_TRANSITION_MS);
-        self.settings_inputs
-            .lyric_transition_duration
-            .update(cx, |input, cx| {
-                input.set_value(duration.to_string(), window, cx);
-            });
+        input.update(cx, |input, cx| {
+            input.set_value(duration.to_string(), window, cx)
+        });
+        duration
+    }
+
+    fn apply_player_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.preferences.read(cx).settings.lyric_player_duration_ms;
+        let duration = Self::read_duration(
+            &self.settings_inputs.lyric_player_duration,
+            current,
+            window,
+            cx,
+        );
+        if current != duration {
+            cx.emit(SettingsAction::LyricPlayerDuration(duration));
+        }
+    }
+
+    fn apply_lyric_transition_duration(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut transition = self.preferences.read(cx).settings.lyric_transition;
-        transition.duration_ms = duration;
+        transition.duration_ms = Self::read_duration(
+            &self.settings_inputs.lyric_transition_duration,
+            transition.duration_ms,
+            window,
+            cx,
+        );
         cx.emit(SettingsAction::LyricTransition(transition));
     }
 
@@ -1266,6 +1298,27 @@ impl SettingsPage {
                 "用箭头切换固定和自动收起。移到窗口底部可唤出播放栏。",
                 cx,
             ))
+            .when(
+                settings.lyric_player_bar != LyricPlayerBar::Fixed,
+                |options| {
+                    options.child(
+                        h_flex()
+                            .gap_3()
+                            .text_size(TEXT_SM * scale.body)
+                            .child("收起与唤出时长")
+                            .child(
+                                NumberInput::new(&inputs.lyric_player_duration)
+                                    .accessibility_label("播放栏动画时长（毫秒）")
+                                    .stepper(false)
+                                    .flex_none()
+                                    .w(px(88.))
+                                    .h(px(36.))
+                                    .suffix(hint("ms", cx).pr_2()),
+                            )
+                            .child(hint("默认 100 ms，设为 0 可关闭动画。", cx)),
+                    )
+                },
+            )
             .child(grid(3).gap(px(10.)).children(materials))
             .child(hint(description, cx))
             .child(controls)
@@ -1869,6 +1922,13 @@ impl LyruneView {
             }
             SettingsAction::ScrollRate(rate) => self.set_lyric_scroll_frame_rate(*rate, window, cx),
             SettingsAction::LyricPlayerBar(mode) => self.set_lyric_player_bar(*mode, cx),
+            SettingsAction::LyricPlayerDuration(duration) => {
+                self.preferences.update(cx, |preferences, cx| {
+                    preferences.settings.lyric_player_duration_ms = *duration;
+                    cx.notify();
+                });
+                self.preferences.read(cx).save();
+            }
             SettingsAction::PlayerSurface(surface) => {
                 self.preferences.update(cx, |preferences, cx| {
                     preferences.settings.lyric_player_surface = *surface;
@@ -2636,7 +2696,7 @@ mod tests {
     fn test_lyric_transition_controls(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let preferences = cx.new(|_| Preferences {
-            settings: AppSettings::default(),
+            settings: serde_json::from_str(r#"{"lyric_player_bar":"auto-hide"}"#).unwrap(),
             fonts: AppFonts {
                 ui: font(".SystemUIFont"),
                 monospace: font(".SystemUIFont"),
@@ -2655,6 +2715,11 @@ mod tests {
         let saved = preferences.clone();
         let _subscription = cx.update(|_, cx| {
             cx.subscribe(&page, move |_, event: &SettingsAction, cx| {
+                if let SettingsAction::LyricPlayerDuration(value) = event {
+                    saved.update(cx, |prefs, _| {
+                        prefs.settings.lyric_player_duration_ms = *value
+                    });
+                }
                 if let SettingsAction::LyricTransition(value) = event {
                     saved.update(cx, |prefs, cx| {
                         prefs.settings.lyric_transition = *value;
@@ -2666,6 +2731,19 @@ mod tests {
         cx.simulate_resize(gpui::size(px(800.), px(1000.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("二次缓出").is_none());
+        let bar_input = page.read_with(cx, |page, _| {
+            page.settings_inputs.lyric_player_duration.clone()
+        });
+        cx.update(|window, cx| {
+            bar_input.update(cx, |input, cx| {
+                input.set_value("175", window, cx);
+                cx.emit(InputEvent::Blur);
+            })
+        });
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
+            480
+        );
         cx.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("100", window, cx);
@@ -2680,6 +2758,10 @@ mod tests {
         let transition = preferences.read_with(cx, |p, _| p.settings.lyric_transition);
         assert_eq!(transition.curve, LyricTransitionCurve::EaseOutQuad);
         assert_eq!(transition.duration_ms, 100);
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_player_duration_ms),
+            175
+        );
         cx.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("0", window, cx);

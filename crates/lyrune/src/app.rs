@@ -1173,7 +1173,9 @@ impl LyruneView {
         let offset = transition(
             ("lyric-player", "hidden"),
             if hidden { 1. } else { 0. },
-            Transition::new(Duration::from_millis(100)),
+            Transition::new(Duration::from_millis(u64::from(
+                settings.lyric_player_duration_ms,
+            ))),
             window,
             cx,
         );

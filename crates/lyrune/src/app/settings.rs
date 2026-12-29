@@ -253,6 +253,7 @@ impl ShortcutAction {
             Self::SeekForward => "快进 5 秒",
             Self::PreviousTrack => "上一首",
             Self::NextTrack => "下一首",
+            Self::OpenSettings => "打开设置",
         }
     }
 }
@@ -658,17 +659,13 @@ impl SettingsPage {
                     .duration_ms,
             )
             .min(MAX_LYRIC_TRANSITION_MS);
-        self.set_duration(duration, window, cx);
-    }
-
-    fn set_duration(&self, duration_ms: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_inputs
             .lyric_transition_duration
             .update(cx, |input, cx| {
-                input.set_value(duration_ms.to_string(), window, cx);
+                input.set_value(duration.to_string(), window, cx);
             });
         let mut transition = self.preferences.read(cx).settings.lyric_transition;
-        transition.duration_ms = duration_ms;
+        transition.duration_ms = duration;
         cx.emit(SettingsAction::LyricTransition(transition));
     }
 
@@ -1278,16 +1275,7 @@ impl SettingsPage {
                                     .h(px(36.))
                                     .suffix(hint("ms", cx).pr_2()),
                             )
-                            .child(
-                                Button::new("recommended-duration")
-                                    .outline()
-                                    .debug_selector(|| "recommended-duration".into())
-                                    .sized_label("推荐 100 ms", TEXT_SM * scale.body)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_duration(100, window, cx)
-                                    })),
-                            )
-                            .child(hint("设为 0 关闭动画", cx)),
+                            .child(hint("推荐 100 ms，设为 0 可关闭动画。", cx)),
                     )
                     .when(self.show_animation_options, |section| {
                         section
@@ -1458,6 +1446,7 @@ impl SettingsPage {
                         ShortcutAction::TogglePlayback => MediaIcon::Play,
                         ShortcutAction::PreviousTrack => MediaIcon::SkipBack,
                         ShortcutAction::NextTrack => MediaIcon::SkipForward,
+                        ShortcutAction::OpenSettings => MediaIcon::Settings,
                     };
                     let recording = self
                         .shortcut_recording
@@ -1581,6 +1570,7 @@ impl SettingsPage {
                                 &[
                                     ShortcutAction::NavigateBack,
                                     ShortcutAction::NavigateForward,
+                                    ShortcutAction::OpenSettings,
                                 ],
                             )),
                     ),
@@ -2238,6 +2228,8 @@ mod tests {
         cx.simulate_mouse_down(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
         let tab_focus = cx.update(|window, cx| window.focused(cx).unwrap());
         cx.simulate_mouse_up(appearance, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_keystrokes("ctrl-,");
+        assert_eq!(dispatched.take(), Some(ShortcutAction::OpenSettings));
         cx.simulate_keystrokes("space");
         assert_eq!(dispatched.take(), Some(ShortcutAction::TogglePlayback));
         assert!(!cx.update(|window, _| tab_focus.is_focused(window)));
@@ -2510,12 +2502,12 @@ mod tests {
         cx.simulate_resize(gpui::size(px(800.), px(1000.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("二次缓出").is_none());
-        let recommended = cx.debug_bounds("recommended-duration").unwrap();
-        cx.simulate_click(recommended.center(), gpui::Modifiers::none());
-        assert_eq!(
-            input.read_with(cx, |input, _| input.value().to_string()),
-            "100"
-        );
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("100", window, cx);
+                cx.emit(InputEvent::Blur);
+            })
+        });
         let options = cx.debug_bounds("animation-options").unwrap();
         cx.simulate_click(options.center(), gpui::Modifiers::none());
         cx.update(|window, cx| window.draw(cx).clear(cx));

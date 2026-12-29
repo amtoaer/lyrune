@@ -33,6 +33,7 @@ pub(super) struct ProgressInput {
     pub(super) frame_rate: FrameRate,
     pub(super) font: Font,
     pub(super) foreground: Hsla,
+    pub(super) player_toggle_visible: bool,
 }
 
 pub(super) struct SeekTo(pub(super) Duration);
@@ -91,6 +92,7 @@ impl PlaybackProgressView {
                 frame_rate: FrameRate::Fps60,
                 font,
                 foreground: cx.theme().secondary_foreground,
+                player_toggle_visible: false,
             },
             seek_preview: None,
             hovered: false,
@@ -394,7 +396,11 @@ impl Render for PlaybackProgressView {
                 let total_time = format_playback_time(duration);
                 let tooltip = div()
                     .absolute()
-                    .top(px(-36.))
+                    .top(px(if self.input.player_toggle_visible {
+                        -64.
+                    } else {
+                        -36.
+                    }))
                     .w(px(64.))
                     .h(px(28.))
                     .flex()
@@ -655,6 +661,7 @@ mod tests {
                             frame_rate: FrameRate::Fps60,
                             font: font(".SystemUIFont"),
                             foreground: cx.theme().foreground,
+                            player_toggle_visible: false,
                         },
                         Duration::from_secs(20),
                         window,

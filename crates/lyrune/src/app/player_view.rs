@@ -1025,6 +1025,7 @@ impl LyruneView {
             frame_rate: preferences.settings.progress_frame_rate,
             font: preferences.fonts.monospace.clone(),
             foreground,
+            player_toggle_visible: self.show_lyric_player_toggle(cx),
         };
         let position = if waiting {
             self.progress.read(cx).position()

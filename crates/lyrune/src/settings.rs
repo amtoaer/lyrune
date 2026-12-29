@@ -373,10 +373,11 @@ pub(crate) enum ShortcutAction {
     SeekForward,
     PreviousTrack,
     NextTrack,
+    OpenSettings,
 }
 
 impl ShortcutAction {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::NavigateBack,
         Self::NavigateForward,
         Self::TogglePlayback,
@@ -384,6 +385,7 @@ impl ShortcutAction {
         Self::SeekForward,
         Self::PreviousTrack,
         Self::NextTrack,
+        Self::OpenSettings,
     ];
 }
 
@@ -397,6 +399,7 @@ pub(crate) struct Shortcuts {
     seek_forward_shortcut: Option<String>,
     previous_track_shortcut: Option<String>,
     next_track_shortcut: Option<String>,
+    open_settings_shortcut: Option<String>,
 }
 
 impl Default for Shortcuts {
@@ -414,6 +417,7 @@ impl Default for Shortcuts {
             seek_forward_shortcut: Some("right".into()),
             previous_track_shortcut: Some(format!("{track_modifier}-left")),
             next_track_shortcut: Some(format!("{track_modifier}-right")),
+            open_settings_shortcut: Some("ctrl-,".into()),
         }
     }
 }
@@ -428,6 +432,7 @@ impl Shortcuts {
             ShortcutAction::SeekForward => &self.seek_forward_shortcut,
             ShortcutAction::PreviousTrack => &self.previous_track_shortcut,
             ShortcutAction::NextTrack => &self.next_track_shortcut,
+            ShortcutAction::OpenSettings => &self.open_settings_shortcut,
         }
         .as_deref()
     }
@@ -441,6 +446,7 @@ impl Shortcuts {
             ShortcutAction::SeekForward => &mut self.seek_forward_shortcut,
             ShortcutAction::PreviousTrack => &mut self.previous_track_shortcut,
             ShortcutAction::NextTrack => &mut self.next_track_shortcut,
+            ShortcutAction::OpenSettings => &mut self.open_settings_shortcut,
         } = binding;
     }
 
@@ -1365,6 +1371,7 @@ mod tests {
                 seek_forward_shortcut: Some("shift-right".into()),
                 previous_track_shortcut: Some("shift-left".into()),
                 next_track_shortcut: Some("ctrl-;".into()),
+                open_settings_shortcut: Some("alt-,".into()),
             },
             playback_quality: Quality::HiRes,
             sync_playback_history: false,

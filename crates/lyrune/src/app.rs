@@ -213,7 +213,6 @@ pub struct LyruneView {
     quality_menu_open: bool,
     // expanded 是用户目标，visible 包含过渡动画，fully_expanded 用于跳过被遮挡的主页面渲染。
     lyric_player_revealed: bool,
-    wait_for_pointer_leave: bool,
     cover_backdrop_expanded: bool,
     cover_backdrop_visible: bool,
     cover_backdrop_fully_expanded: bool,
@@ -370,7 +369,6 @@ impl LyruneView {
             protocol_client,
             quality_menu_open: false,
             lyric_player_revealed: false,
-            wait_for_pointer_leave: false,
             cover_backdrop_expanded: false,
             cover_backdrop_visible: false,
             cover_backdrop_fully_expanded: false,
@@ -765,7 +763,6 @@ impl LyruneView {
         self.cover_backdrop_expanded = expanded;
         if !expanded {
             self.lyric_player_revealed = false;
-            self.wait_for_pointer_leave = false;
             self.cover_backdrop_fully_expanded = false;
         }
         if expanded && !self.cover_backdrop_visible {
@@ -923,13 +920,16 @@ impl LyruneView {
 
     fn set_lyric_player_bar(&mut self, mode: LyricPlayerBar, cx: &mut Context<Self>) {
         self.lyric_player_revealed = false;
-        self.wait_for_pointer_leave =
-            self.cover_backdrop_fully_expanded && mode == LyricPlayerBar::AutoHide;
         self.preferences.update(cx, |preferences, cx| {
             preferences.settings.lyric_player_bar = mode;
             cx.notify();
         });
         self.preferences.read(cx).save();
+    }
+
+    fn show_lyric_player_toggle(&self, cx: &App) -> bool {
+        self.cover_backdrop_fully_expanded
+            && self.preferences.read(cx).settings.lyric_player_bar != LyricPlayerBar::Fixed
     }
 
     fn lyric_player_toggle(&self, mode: LyricPlayerBar, cx: &Context<Self>) -> Div {
@@ -945,7 +945,7 @@ impl LyruneView {
         };
         div()
             .absolute()
-            .bottom(px(3.))
+            .top(px(-36.))
             .left(relative(0.5))
             .ml(-px(22.))
             .occlude()
@@ -975,16 +975,10 @@ impl LyruneView {
             return;
         }
         let distance = window.viewport_size().height - event.position.y;
-        // 收起按钮位于唤出区内，点击后等指针离开再响应。
-        const REVEAL_DISTANCE: f32 = 36.;
-        if self.wait_for_pointer_leave {
-            self.wait_for_pointer_leave = distance <= px(REVEAL_DISTANCE);
-            return;
-        }
         let threshold = if self.lyric_player_revealed {
-            PLAYER_BAR_HEIGHT + 40.
+            PLAYER_BAR_HEIGHT + 52.
         } else {
-            REVEAL_DISTANCE
+            36.
         };
         let reveal = distance <= px(threshold);
         if self.lyric_player_revealed != reveal {
@@ -1035,7 +1029,6 @@ impl LyruneView {
                         layer
                             .on_mouse_move(cx.listener(Self::track_lyric_player))
                             .on_mouse_exit(cx.listener(|this, _, _, cx| {
-                                this.wait_for_pointer_leave = false;
                                 if this.lyric_player_revealed {
                                     this.lyric_player_revealed = false;
                                     cx.notify();
@@ -1198,10 +1191,9 @@ impl LyruneView {
             .flex_shrink_0()
             .top(px(PLAYER_BAR_HEIGHT + 44.) * offset)
             .child(player)
-            .when(
-                self.cover_backdrop_fully_expanded && mode != LyricPlayerBar::Fixed,
-                |bar| bar.child(self.lyric_player_toggle(mode, cx)),
-            );
+            .when(self.show_lyric_player_toggle(cx), |bar| {
+                bar.child(self.lyric_player_toggle(mode, cx))
+            });
         self.browser.update(cx, |browser, cx| {
             if browser.account_menu_open != self.account_menu_open {
                 browser.account_menu_open = self.account_menu_open;
@@ -1291,6 +1283,13 @@ impl Render for LyruneView {
                 })
                 .on_action(cx.listener(|this, action: &RunShortcut, window, cx| {
                     match action.0 {
+                        ShortcutAction::OpenSettings => {
+                            if this.cover_backdrop_expanded {
+                                this.set_cover_backdrop_expanded(false, window, cx);
+                            }
+                            this.browser
+                                .update(cx, |browser, cx| browser.show_settings(window, cx));
+                        }
                         ShortcutAction::NavigateBack => this
                             .browser
                             .update(cx, |browser, cx| browser.navigate_back(window, cx)),

@@ -11,7 +11,6 @@ use gpui_component::{
     kbd::Kbd,
     menu::{DropdownMenu as _, PopupMenuItem},
     scroll::ScrollableElement as _,
-    slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
     tab::{Tab, TabBar},
     v_flex,
@@ -51,7 +50,6 @@ struct SettingsInputs {
     lyric_glow: Entity<InputState>,
     lyric_background_blur: Entity<InputState>,
     lyric_transition_duration: Entity<InputState>,
-    duration_slider: Entity<SliderState>,
 }
 
 impl SettingsInputs {
@@ -153,13 +151,6 @@ impl SettingsInputs {
                 0,
                 MAX_LYRIC_TRANSITION_MS,
             ),
-            duration_slider: cx.new(|_| {
-                SliderState::new()
-                    .min(0.)
-                    .max(MAX_LYRIC_TRANSITION_MS as f32)
-                    .step(20.)
-                    .default_value(settings.lyric_transition.duration_ms as f32)
-            }),
         }
     }
 
@@ -271,6 +262,7 @@ pub(super) struct SettingsPage {
     settings_inputs: SettingsInputs,
     pub(super) settings_scroll_handle: ScrollHandle,
     pub(super) tab: SettingsTab,
+    show_animation_options: bool,
     shortcut_focus: FocusHandle,
     shortcut_recording: Option<(ShortcutAction, Subscription)>,
     shortcut_error: Option<(ShortcutAction, String)>,
@@ -306,6 +298,7 @@ impl SettingsPage {
             settings_inputs,
             settings_scroll_handle,
             tab,
+            show_animation_options: false,
             shortcut_focus: cx.focus_handle(),
             shortcut_recording: None,
             shortcut_error: None,
@@ -345,17 +338,6 @@ impl SettingsPage {
         ] {
             input.update(cx, |input, cx| input.attach_window(window, cx));
         }
-        self._input_subscriptions.push(cx.subscribe_in(
-            &self.settings_inputs.duration_slider,
-            window,
-            |this, _, event: &SliderEvent, window, cx| {
-                let (value, commit) = match event {
-                    SliderEvent::Change(value) => (value, false),
-                    SliderEvent::Release(value) => (value, true),
-                };
-                this.set_duration(value.end() as u32, commit, window, cx);
-            },
-        ));
         type ApplyNumberSetting = fn(&mut SettingsPage, &mut Window, &mut Context<SettingsPage>);
         let numeric_inputs: [(_, _, _, ApplyNumberSetting); _] = [
             (
@@ -676,31 +658,18 @@ impl SettingsPage {
                     .duration_ms,
             )
             .min(MAX_LYRIC_TRANSITION_MS);
-        self.settings_inputs
-            .duration_slider
-            .update(cx, |slider, cx| {
-                slider.set_value(duration as f32, window, cx);
-            });
-        self.set_duration(duration, true, window, cx);
+        self.set_duration(duration, window, cx);
     }
 
-    fn set_duration(
-        &self,
-        duration_ms: u32,
-        commit: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_duration(&self, duration_ms: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_inputs
             .lyric_transition_duration
             .update(cx, |input, cx| {
                 input.set_value(duration_ms.to_string(), window, cx);
             });
-        if commit {
-            let mut transition = self.preferences.read(cx).settings.lyric_transition;
-            transition.duration_ms = duration_ms;
-            cx.emit(SettingsAction::LyricTransition(transition));
-        }
+        let mut transition = self.preferences.read(cx).settings.lyric_transition;
+        transition.duration_ms = duration_ms;
+        cx.emit(SettingsAction::LyricTransition(transition));
     }
 
     fn apply_font_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1273,22 +1242,33 @@ impl SettingsPage {
             )
             .child(
                 section(cx)
-                    .child(heading(MediaIcon::Motion, "展开与收起", cx))
-                    .child(grid(2).gap(px(10.)).children(styles))
-                    .child(grid(4).gap(px(10.)).children(curves))
                     .child(
                         h_flex()
-                            .gap_4()
-                            .pt_1()
+                            .justify_between()
+                            .child(heading(MediaIcon::Motion, "展开与收起", cx))
+                            .child(
+                                Button::new("animation-options")
+                                    .ghost()
+                                    .debug_selector(|| "animation-options".into())
+                                    .sized_label(
+                                        if self.show_animation_options {
+                                            "收起选项"
+                                        } else {
+                                            "高级选项"
+                                        },
+                                        TEXT_SM * scale.body,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_animation_options = !this.show_animation_options;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_3()
                             .text_size(TEXT_SM * scale.body)
                             .child("时长")
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Slider::new(&inputs.duration_slider)
-                                        .w_full()
-                                        .accessibility_label("动画时长"),
-                                ),
-                            )
                             .child(
                                 NumberInput::new(&inputs.lyric_transition_duration)
                                     .accessibility_label("动画时长（毫秒）")
@@ -1297,9 +1277,23 @@ impl SettingsPage {
                                     .w(px(88.))
                                     .h(px(36.))
                                     .suffix(hint("ms", cx).pr_2()),
-                            ),
+                            )
+                            .child(
+                                Button::new("recommended-duration")
+                                    .outline()
+                                    .debug_selector(|| "recommended-duration".into())
+                                    .sized_label("推荐 100 ms", TEXT_SM * scale.body)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_duration(100, window, cx)
+                                    })),
+                            )
+                            .child(hint("设为 0 关闭动画", cx)),
                     )
-                    .child(hint("时长设为 0 可关闭动画。", cx)),
+                    .when(self.show_animation_options, |section| {
+                        section
+                            .child(grid(2).gap(px(10.)).children(styles))
+                            .child(grid(4).gap(px(10.)).children(curves))
+                    }),
             )
             .child(
                 section(cx)
@@ -2139,7 +2133,6 @@ mod tests {
     };
     use gpui_component::{
         input::{InputEvent, InputState},
-        slider::SliderEvent,
         v_flex,
     };
 
@@ -2498,13 +2491,10 @@ mod tests {
         });
         let (page, cx) =
             cx.add_window_view(|window, cx| new_settings_page(preferences.clone(), window, cx));
-        let (slider, input) = page.update(cx, |page, cx| {
+        let input = page.update(cx, |page, cx| {
             page.tab = SettingsTab::Lyrics;
             cx.notify();
-            (
-                page.settings_inputs.duration_slider.clone(),
-                page.settings_inputs.lyric_transition_duration.clone(),
-            )
+            page.settings_inputs.lyric_transition_duration.clone()
         });
         let saved = preferences.clone();
         let _subscription = cx.update(|_, cx| {
@@ -2519,29 +2509,31 @@ mod tests {
         });
         cx.simulate_resize(gpui::size(px(800.), px(1000.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Change(320_f32.into())));
+        assert!(cx.debug_bounds("二次缓出").is_none());
+        let recommended = cx.debug_bounds("recommended-duration").unwrap();
+        cx.simulate_click(recommended.center(), gpui::Modifiers::none());
         assert_eq!(
             input.read_with(cx, |input, _| input.value().to_string()),
-            "320"
+            "100"
         );
-        assert_eq!(
-            preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
-            480
-        );
-        slider.update(cx, |_, cx| cx.emit(SliderEvent::Release(320_f32.into())));
+        let options = cx.debug_bounds("animation-options").unwrap();
+        cx.simulate_click(options.center(), gpui::Modifiers::none());
         cx.update(|window, cx| window.draw(cx).clear(cx));
         let curve = cx.debug_bounds("二次缓出").unwrap();
         cx.simulate_click(curve.center(), gpui::Modifiers::none());
         let transition = preferences.read_with(cx, |p, _| p.settings.lyric_transition);
         assert_eq!(transition.curve, LyricTransitionCurve::EaseOutQuad);
-        assert_eq!(transition.duration_ms, 320);
+        assert_eq!(transition.duration_ms, 100);
         cx.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("0", window, cx);
                 cx.emit(InputEvent::Blur);
             })
         });
-        assert_eq!(slider.read_with(cx, |slider, _| slider.value().end()), 0.);
+        assert_eq!(
+            preferences.read_with(cx, |p, _| p.settings.lyric_transition.duration_ms),
+            0
+        );
     }
 
     #[gpui::test]

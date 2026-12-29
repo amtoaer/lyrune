@@ -937,6 +937,7 @@ pub(super) struct LyricsInput {
     pub(super) scroll_frame_rate: FrameRate,
     pub(super) waiting: bool,
     pub(super) advancing: bool,
+    pub(super) auto_hide_player: bool,
     pub(super) expanded: bool,
     pub(super) visible: bool,
 }
@@ -1043,6 +1044,7 @@ impl LyricsView {
                 scroll_frame_rate: FrameRate::Fps60,
                 waiting: false,
                 advancing: false,
+                auto_hide_player: false,
                 expanded: false,
                 visible: false,
             },
@@ -1526,7 +1528,12 @@ impl LyricsView {
     }
 
     fn render_cover_backdrop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let available_height = (window.viewport_size().height - px(PLAYER_BAR_HEIGHT)).max(px(0.));
+        let reserved = if self.input.auto_hide_player {
+            0.
+        } else {
+            PLAYER_BAR_HEIGHT
+        };
+        let available_height = (window.viewport_size().height - px(reserved)).max(px(0.));
         let lyric_margin = px(64.) + available_height * 0.05;
         let viewport_width = f32::from(window.viewport_size().width);
         let compact = viewport_width < 1120.;
@@ -2061,6 +2068,7 @@ mod tests {
             scroll_frame_rate: FrameRate::Display,
             waiting: false,
             advancing: false,
+            auto_hide_player: false,
             expanded: true,
             visible: true,
         };

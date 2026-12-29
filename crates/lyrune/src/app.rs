@@ -213,6 +213,7 @@ pub struct LyruneView {
     quality_menu_open: bool,
     // expanded 是用户目标，visible 包含过渡动画，fully_expanded 用于跳过被遮挡的主页面渲染。
     lyric_player_revealed: bool,
+    wait_for_pointer_leave: bool,
     cover_backdrop_expanded: bool,
     cover_backdrop_visible: bool,
     cover_backdrop_fully_expanded: bool,
@@ -369,6 +370,7 @@ impl LyruneView {
             protocol_client,
             quality_menu_open: false,
             lyric_player_revealed: false,
+            wait_for_pointer_leave: false,
             cover_backdrop_expanded: false,
             cover_backdrop_visible: false,
             cover_backdrop_fully_expanded: false,
@@ -763,6 +765,7 @@ impl LyruneView {
         self.cover_backdrop_expanded = expanded;
         if !expanded {
             self.lyric_player_revealed = false;
+            self.wait_for_pointer_leave = false;
             self.cover_backdrop_fully_expanded = false;
         }
         if expanded && !self.cover_backdrop_visible {
@@ -909,6 +912,7 @@ impl LyruneView {
             scroll_frame_rate: settings.lyric_scroll_frame_rate,
             waiting,
             advancing: !waiting && playback.is_advancing(),
+            auto_hide_player: settings.lyric_player_bar == LyricPlayerBar::AutoHide,
             expanded: self.cover_backdrop_expanded,
             visible: self.cover_backdrop_visible,
         };
@@ -919,6 +923,8 @@ impl LyruneView {
 
     fn set_lyric_player_bar(&mut self, mode: LyricPlayerBar, cx: &mut Context<Self>) {
         self.lyric_player_revealed = false;
+        self.wait_for_pointer_leave =
+            self.cover_backdrop_fully_expanded && mode == LyricPlayerBar::AutoHide;
         self.preferences.update(cx, |preferences, cx| {
             preferences.settings.lyric_player_bar = mode;
             cx.notify();
@@ -939,14 +945,17 @@ impl LyruneView {
         };
         div()
             .absolute()
-            .top(px(-40.))
-            .right(px(72.))
+            .bottom(px(3.))
+            .left(relative(0.5))
+            .ml(-px(22.))
             .occlude()
             .child(
                 Button::new("toggle-lyric-player")
                     .ghost()
-                    .size(px(28.))
+                    .w(px(44.))
+                    .h(px(24.))
                     .rounded_full()
+                    .bg(cx.theme().foreground.opacity(0.06))
                     .p_0()
                     .tooltip(label)
                     .child(tinted_media_icon(icon, cx.theme().foreground, px(18.)))
@@ -966,11 +975,16 @@ impl LyruneView {
             return;
         }
         let distance = window.viewport_size().height - event.position.y;
-        // 唤出后保留进度条和固定按钮上方的操作空间。
+        // 收起按钮位于唤出区内，点击后等指针离开再响应。
+        const REVEAL_DISTANCE: f32 = 36.;
+        if self.wait_for_pointer_leave {
+            self.wait_for_pointer_leave = distance <= px(REVEAL_DISTANCE);
+            return;
+        }
         let threshold = if self.lyric_player_revealed {
-            PLAYER_BAR_HEIGHT + 56.
+            PLAYER_BAR_HEIGHT + 40.
         } else {
-            36.
+            REVEAL_DISTANCE
         };
         let reveal = distance <= px(threshold);
         if self.lyric_player_revealed != reveal {
@@ -1021,6 +1035,7 @@ impl LyruneView {
                         layer
                             .on_mouse_move(cx.listener(Self::track_lyric_player))
                             .on_mouse_exit(cx.listener(|this, _, _, cx| {
+                                this.wait_for_pointer_leave = false;
                                 if this.lyric_player_revealed {
                                     this.lyric_player_revealed = false;
                                     cx.notify();
@@ -1164,7 +1179,7 @@ impl LyruneView {
         let offset = transition(
             ("lyric-player", "hidden"),
             if hidden { 1. } else { 0. },
-            Transition::new(Duration::from_millis(160)),
+            Transition::new(Duration::from_millis(100)),
             window,
             cx,
         );

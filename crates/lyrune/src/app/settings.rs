@@ -288,7 +288,6 @@ pub(super) struct SettingsPage {
     pub(super) settings_scroll_handle: ScrollHandle,
     pub(super) tab: SettingsTab,
     show_animation_options: bool,
-    show_player_options: bool,
     shortcut_focus: FocusHandle,
     shortcut_recording: Option<(ShortcutAction, Subscription)>,
     shortcut_error: Option<(ShortcutAction, String)>,
@@ -325,7 +324,6 @@ impl SettingsPage {
             settings_scroll_handle,
             tab,
             show_animation_options: false,
-            show_player_options: false,
             shortcut_focus: cx.focus_handle(),
             shortcut_recording: None,
             shortcut_error: None,
@@ -1244,13 +1242,22 @@ impl SettingsPage {
                         .child(format!("{:.0}%", state.read(cx).value().end())),
                 )
         };
-        let controls = match surface.material {
-            PlayerMaterial::Solid => v_flex().child(slider("主题色浓度", &inputs.solid_tint)),
-            PlayerMaterial::Acrylic => v_flex().child(slider("不透明度", &inputs.acrylic_opacity)),
-            PlayerMaterial::Frosted => v_flex()
-                .gap_3()
-                .child(slider("不透明度", &inputs.frosted_opacity))
-                .child(slider("封面模糊", &inputs.frosted_blur)),
+        let (description, controls) = match surface.material {
+            PlayerMaterial::Solid => (
+                "纯色底板遮住封面。调高浓度，底色会更接近主题色。",
+                v_flex().child(slider("主题色浓度", &inputs.solid_tint)),
+            ),
+            PlayerMaterial::Acrylic => (
+                "在歌词背景上叠加淡淡的主题色渐变。降低不透明度，可以透出更多封面色彩。",
+                v_flex().child(slider("不透明度", &inputs.acrylic_opacity)),
+            ),
+            PlayerMaterial::Frosted => (
+                "单独模糊播放栏下方的封面。模糊越强，颜色之间的过渡越柔和。",
+                v_flex()
+                    .gap_3()
+                    .child(slider("不透明度", &inputs.frosted_opacity))
+                    .child(slider("封面模糊", &inputs.frosted_blur)),
+            ),
         };
         v_flex()
             .gap_3()
@@ -1260,6 +1267,7 @@ impl SettingsPage {
                 cx,
             ))
             .child(grid(3).gap(px(10.)).children(materials))
+            .child(hint(description, cx))
             .child(controls)
     }
 
@@ -1404,31 +1412,8 @@ impl SettingsPage {
             )
             .child(
                 section(cx)
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .child(heading(MediaIcon::Waveform, "歌词页播放栏", cx))
-                            .child(
-                                Button::new("player-options")
-                                    .ghost()
-                                    .debug_selector(|| "player-options".into())
-                                    .sized_label(
-                                        if self.show_player_options {
-                                            "收起"
-                                        } else {
-                                            "个性化设置"
-                                        },
-                                        TEXT_SM * scale.body,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_player_options = !this.show_player_options;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .when(self.show_player_options, |section| {
-                        section.child(self.render_player_options(cx))
-                    }),
+                    .child(heading(MediaIcon::Waveform, "歌词页播放栏", cx))
+                    .child(self.render_player_options(cx)),
             )
     }
 
@@ -2625,12 +2610,9 @@ mod tests {
         });
         cx.simulate_resize(gpui::size(px(800.), px(1200.)));
         cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(cx.debug_bounds("亚克力").is_none());
-        for label in ["player-options", "亚克力"] {
-            let bounds = cx.debug_bounds(label).unwrap();
-            cx.simulate_click(bounds.center(), gpui::Modifiers::none());
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-        }
+        let acrylic = cx.debug_bounds("亚克力").unwrap();
+        cx.simulate_click(acrylic.center(), gpui::Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.update(|window, cx| {
             slider.update(cx, |state, cx| {
                 state.set_value(68., window, cx);
@@ -2639,12 +2621,11 @@ mod tests {
         });
         let surface = preferences.read_with(cx, |prefs, _| prefs.settings.lyric_player_surface);
         assert_eq!(surface.acrylic_opacity, 68);
-        for label in ["磨砂玻璃", "纯色", "亚克力", "player-options"] {
+        for label in ["磨砂玻璃", "纯色", "亚克力"] {
             let bounds = cx.debug_bounds(label).unwrap();
             cx.simulate_click(bounds.center(), gpui::Modifiers::none());
             cx.update(|window, cx| window.draw(cx).clear(cx));
         }
-        assert!(cx.debug_bounds("亚克力").is_none());
         let surface = preferences.read_with(cx, |prefs, _| prefs.settings.lyric_player_surface);
         assert_eq!(surface.material, crate::settings::PlayerMaterial::Acrylic);
         assert_eq!(surface.acrylic_opacity, 68);
